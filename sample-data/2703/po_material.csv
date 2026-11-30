@@ -1,0 +1,63 @@
+Plant Code,Material Code,Material Description,Cost Element Code,Cost Element Description,Material LIFO Pool Code,Material LIFO Pool Description,Component Cost Center Description,Component Cost Center Code,Component Activity Type Code,Component Activity Type Description,Component Material Code,Component Material Description,Component LIFO Pool Code,Component LIFO Pool Description,Actual Quantity,Actual Quantity KG,Actual Quantity DWQ,Actual Quantity DWT,Actual Time,Actual Amount USD,Actual CPU Per 100 KG Local,Target Quantity,Target Quantity KG,Target Amount USD,Target CPU Per 100 KG USD
+1000,FG-001,Product A powder,510000,Raw material consumption,FG,Finished goods,,,,,RM-101,Monomer A,RAW,Raw materials,79377.754,79377.754,0,0,0,246341.68,310.34,73890.247,73890.247,229059.76,310
+1000,FG-001,Product A powder,510000,Raw material consumption,FG,Finished goods,,,,,RM-102,Solvent B,RAW,Raw materials,47569.904,47569.904,0,0,0,56875.48,119.56,47671.126,47671.126,57205.36,120
+1000,FG-001,Product A powder,510000,Raw material consumption,FG,Finished goods,,,,,PK-201,Wrapping film,RAW,Raw materials,1189.013,1189.013,0,0,0,5348.71,449.84,1191.778,1191.778,5363,450
+1000,FG-001,Product A powder,620000,Activity allocation,FG,Finished goods,REACTOR-A,100101,MACHHR,Machine hours,,,,,145.73,0,0,0,145.73,21641.95,0,143.013,0,21451.95,0
+1000,FG-001,Product A powder,620000,Activity allocation,FG,Finished goods,REACTOR-A,100101,LABOR,Labour hours,,,,,145.73,0,0,0,145.73,12417.53,0,143.013,0,12156.09,0
+1000,FG-001,Product A powder,620000,Activity allocation,FG,Finished goods,REACTOR-A,100101,UTIL,Utilities,,,,,145.73,0,0,0,145.73,5143.76,0,143.013,0,5005.47,0
+1000,FG-001,Product A powder,620000,Activity allocation,FG,Finished goods,DRYER-1,100201,MACHHR,Machine hours,,,,,70.632,0,0,0,70.632,10461.42,0,71.507,0,10726.05,0
+1000,FG-001,Product A powder,620000,Activity allocation,FG,Finished goods,DRYER-1,100201,LABOR,Labour hours,,,,,70.632,0,0,0,70.632,5998.94,0,71.507,0,6078.08,0
+1000,FG-001,Product A powder,620000,Activity allocation,FG,Finished goods,DRYER-1,100201,UTIL,Utilities,,,,,70.632,0,0,0,70.632,2464.6,0,71.507,0,2502.76,0
+1000,FG-001,Product A powder,590000,Goods receipt from production,FG,Finished goods,,,,,FG-001,Product A powder,FG,Finished goods,-119177.816,-119177.816,0,0,0,-349548.54,293.3,-119177.816,-119177.816,-349548.54,293.3
+1000,FG-002,Product B solution,510000,Raw material consumption,FG,Finished goods,,,,,RM-103,Monomer C,RAW,Raw materials,38545.297,38545.297,0,0,0,92303.01,239.47,38550.662,38550.662,92521.6,240
+1000,FG-002,Product B solution,510000,Raw material consumption,FG,Finished goods,,,,,RM-104,Additive D,RAW,Raw materials,33161.658,33161.658,0,0,0,75993.13,229.16,33644.215,33644.215,77381.7,230
+1000,FG-002,Product B solution,620000,Activity allocation,FG,Finished goods,REACTOR-B,100102,MACHHR,Machine hours,,,,,80.348,0,0,0,80.348,12053.54,0,70.092,0,10513.8,0
+1000,FG-002,Product B solution,620000,Activity allocation,FG,Finished goods,REACTOR-B,100102,LABOR,Labour hours,,,,,80.348,0,0,0,80.348,6759.1,0,70.092,0,5957.83,0
+1000,FG-002,Product B solution,620000,Activity allocation,FG,Finished goods,REACTOR-B,100102,UTIL,Utilities,,,,,80.348,0,0,0,80.348,2809.83,0,70.092,0,2453.22,0
+1000,FG-002,Product B solution,590000,Goods receipt from production,FG,Finished goods,,,,,FG-002,Product B solution,FG,Finished goods,-70092.112,-70092.112,0,0,0,-188828.14,269.4,-70092.112,-70092.112,-188828.14,269.4
+1000,FG-003,Product C granules,520000,Semi-finished consumption,FG,Finished goods,,,,,INT-010,Intermediate resin 10,WIP,Work in process,58851.977,58851.977,0,0,0,187038.41,317.81,58705.01,58705.01,187856.03,320
+1000,FG-003,Product C granules,510000,Raw material consumption,FG,Finished goods,,,,,RM-107,Stabilizer G,RAW,Raw materials,2922.942,2922.942,0,0,0,81838.76,2799.88,2935.25,2935.25,82187,2800
+1000,FG-003,Product C granules,620000,Activity allocation,FG,Finished goods,DRYER-2,100202,EQ1L,Equipment 1 load,,,,,46.224,0,0,0,46.224,5425.4,0,46.964,0,5635.68,0
+1000,FG-003,Product C granules,620000,Activity allocation,FG,Finished goods,DRYER-2,100202,EQ1U,Equipment 1 unload,,,,,46.224,0,0,0,46.224,2785.88,0,46.964,0,2817.84,0
+1000,FG-003,Product C granules,620000,Activity allocation,FG,Finished goods,PACK-LINE,100401,MACHHR,Machine hours,,,,,17.136,0,0,0,17.136,2552.07,0,17.611,0,2641.65,0
+1000,FG-003,Product C granules,620000,Activity allocation,FG,Finished goods,PACK-LINE,100401,LABOR,Labour hours,,,,,17.136,0,0,0,17.136,1449.37,0,17.611,0,1496.93,0
+1000,FG-003,Product C granules,620000,Activity allocation,FG,Finished goods,PACK-LINE,100401,UTIL,Utilities,,,,,17.136,0,0,0,17.136,605.85,0,17.611,0,616.38,0
+1000,FG-003,Product C granules,590000,Goods receipt from production,FG,Finished goods,,,,,FG-003,Product C granules,FG,Finished goods,-58705.01,-58705.01,0,0,0,-283251.67,482.5,-58705.01,-58705.01,-283251.67,482.5
+1000,INT-010,Intermediate resin 10,510000,Raw material consumption,WIP,Work in process,,,,,RM-105,Base resin E,RAW,Raw materials,72137.84,72137.84,0,0,0,128345.28,177.92,72082.152,72082.152,129747.88,180
+1000,INT-010,Intermediate resin 10,510000,Raw material consumption,WIP,Work in process,,,,,RM-106,Catalyst F,RAW,Raw materials,35940.154,35940.154,0,0,0,338197.53,941,36041.076,36041.076,342390.22,950
+1000,INT-010,Intermediate resin 10,620000,Activity allocation,WIP,Work in process,REACTOR-A,100101,MACHHR,Machine hours,,,,,151.352,0,0,0,151.352,22841.54,0,154.462,0,23169.3,0
+1000,INT-010,Intermediate resin 10,620000,Activity allocation,WIP,Work in process,REACTOR-A,100101,LABOR,Labour hours,,,,,151.352,0,0,0,151.352,12821.12,0,154.462,0,13129.28,0
+1000,INT-010,Intermediate resin 10,620000,Activity allocation,WIP,Work in process,REACTOR-A,100101,UTIL,Utilities,,,,,151.352,0,0,0,151.352,5287.52,0,154.462,0,5406.17,0
+1000,INT-010,Intermediate resin 10,590000,Goods receipt from production,WIP,Work in process,,,,,INT-010,Intermediate resin 10,WIP,Work in process,-102974.503,-102974.503,0,0,0,-513842.78,499,-102974.503,-102974.503,-513842.78,499
+1000,FG-004,Product D compound,510000,Raw material consumption,FG,Finished goods,,,,,RM-108,Filler H,RAW,Raw materials,84988.17,84988.17,0,0,0,72375.98,85.16,39223.773,39223.773,33340.21,85
+1000,FG-004,Product D compound,510000,Raw material consumption,FG,Finished goods,,,,,RM-109,Binder J,RAW,Raw materials,24703.594,24703.594,0,0,0,88675.98,358.96,12257.43,12257.43,44126.74,360
+1000,FG-004,Product D compound,620000,Activity allocation,FG,Finished goods,MILL-1,100301,MACHHR,Machine hours,,,,,48.447,0,0,0,48.447,7370.13,0,24.514,0,3677.1,0
+1000,FG-004,Product D compound,620000,Activity allocation,FG,Finished goods,MILL-1,100301,LABOR,Labour hours,,,,,48.447,0,0,0,48.447,4039.7,0,24.514,0,2083.69,0
+1000,FG-004,Product D compound,620000,Activity allocation,FG,Finished goods,MILL-1,100301,UTIL,Utilities,,,,,48.447,0,0,0,48.447,1688.78,0,24.514,0,857.99,0
+1000,FG-004,Product D compound,620000,Activity allocation,FG,Finished goods,PACK-LINE,100401,MACHHR,Machine hours,,,,,29.854,0,0,0,29.854,4493.41,0,14.709,0,2206.35,0
+1000,FG-004,Product D compound,620000,Activity allocation,FG,Finished goods,PACK-LINE,100401,LABOR,Labour hours,,,,,29.854,0,0,0,29.854,2506.51,0,14.709,0,1250.26,0
+1000,FG-004,Product D compound,620000,Activity allocation,FG,Finished goods,PACK-LINE,100401,UTIL,Utilities,,,,,29.854,0,0,0,29.854,1051.61,0,14.709,0,514.82,0
+1000,FG-004,Product D compound,620000,Activity allocation,FG,Finished goods,PACK-LINE,100401,IDLE,Idle capacity,,,,,2,0,0,0,2,40,0,0,0,0,0
+1000,FG-004,Product D compound,590000,Goods receipt from production,FG,Finished goods,,,,,FG-004,Product D compound,FG,Finished goods,-99246.629,-99246.629,0,0,0,-178246.94,179.6,-49029.716,-49029.716,-88057.37,179.6
+1000,INT-011,Intermediate solution 11,510000,Raw material consumption,WIP,Work in process,,,,,RM-115,Reagent K alternative,RAW,Raw materials,9119.242,9119.242,0,0,0,27676.22,303.49,0,0,0,0
+1000,INT-011,Intermediate solution 11,510000,Raw material consumption,WIP,Work in process,,,,,RM-110,Reagent K,RAW,Raw materials,17868.599,17868.599,0,0,0,50259.08,281.27,27032.905,27032.905,75692.13,280
+1000,INT-011,Intermediate solution 11,510000,Raw material consumption,WIP,Work in process,,,,,RM-111,Initiator L,RAW,Raw materials,3618.934,3618.934,0,0,0,50901.77,1406.54,3604.388,3604.388,50461.43,1400
+1000,INT-011,Intermediate solution 11,620000,Activity allocation,WIP,Work in process,REACTOR-B,100102,MACHHR,Machine hours,,,,,45.931,0,0,0,45.931,6987.22,0,39.047,0,5857.05,0
+1000,INT-011,Intermediate solution 11,620000,Activity allocation,WIP,Work in process,REACTOR-B,100102,LABOR,Labour hours,,,,,45.931,0,0,0,45.931,3886.1,0,39.047,0,3319,0
+1000,INT-011,Intermediate solution 11,620000,Activity allocation,WIP,Work in process,REACTOR-B,100102,UTIL,Utilities,,,,,45.931,0,0,0,45.931,1597.01,0,39.047,0,1366.65,0
+1000,INT-011,Intermediate solution 11,590000,Goods receipt from production,WIP,Work in process,,,,,INT-011,Intermediate solution 11,WIP,Work in process,-30036.561,-30036.561,0,0,0,-136696.39,455.1,-30036.561,-30036.561,-136696.39,455.1
+1000,FG-005,Product E emulsion,510000,Raw material consumption,FG,Finished goods,,,,,RM-112,Polymer M,RAW,Raw materials,49026.994,49026.994,0,0,0,107931.74,220.15,44868.366,44868.366,98710.39,220
+1000,FG-005,Product E emulsion,510000,Raw material consumption,FG,Finished goods,,,,,RM-113,Treated water,RAW,Raw materials,59724.909,59724.909,0,0,0,2990.06,5.01,59824.489,59824.489,2991.23,5
+1000,FG-005,Product E emulsion,620000,Activity allocation,FG,Finished goods,MILL-1,100301,MACHHR,Machine hours,,,,,41.412,0,0,0,41.412,6309.03,0,39.884,0,5982.6,0
+1000,FG-005,Product E emulsion,620000,Activity allocation,FG,Finished goods,MILL-1,100301,LABOR,Labour hours,,,,,41.412,0,0,0,41.412,3535.15,0,39.884,0,3390.13,0
+1000,FG-005,Product E emulsion,620000,Activity allocation,FG,Finished goods,MILL-1,100301,UTIL,Utilities,,,,,41.412,0,0,0,41.412,1437.56,0,39.884,0,1395.95,0
+1000,FG-005,Product E emulsion,620000,Activity allocation,FG,Finished goods,PACK-LINE,100401,MACHHR,Machine hours,,,,,29.662,0,0,0,29.662,4469.33,0,29.911,0,4486.65,0
+1000,FG-005,Product E emulsion,620000,Activity allocation,FG,Finished goods,PACK-LINE,100401,LABOR,Labour hours,,,,,29.662,0,0,0,29.662,2534.64,0,29.911,0,2542.45,0
+1000,FG-005,Product E emulsion,620000,Activity allocation,FG,Finished goods,PACK-LINE,100401,UTIL,Utilities,,,,,29.662,0,0,0,29.662,1042.82,0,29.911,0,1046.88,0
+1000,FG-005,Product E emulsion,590000,Goods receipt from production,FG,Finished goods,,,,,FG-005,Product E emulsion,FG,Finished goods,-99707.482,-99707.482,0,0,0,-120546.34,120.9,-99707.482,-99707.482,-120546.34,120.9
+1000,FG-006,Product F lubricant,510000,Raw material consumption,FG,Finished goods,,,,,RM-114,Base oil N,RAW,Raw materials,66245.195,66245.195,0,0,0,92683.57,139.91,66431.982,66431.982,93004.77,140
+1000,FG-006,Product F lubricant,510000,Raw material consumption,FG,Finished goods,,,,,12345,Catalyst P,RAW,Raw materials,130.451,130.451,0,0,0,5879.31,4506.91,130.259,130.259,5861.66,4500
+1000,FG-006,Product F lubricant,620000,Activity allocation,FG,Finished goods,SOLVENT-REC,100501,MACHHR,Machine hours,,,,,58.539,0,0,0,58.539,9975.17,0,58.616,0,8792.4,0
+1000,FG-006,Product F lubricant,620000,Activity allocation,FG,Finished goods,SOLVENT-REC,100501,LABOR,Labour hours,,,,,58.539,0,0,0,58.539,5659.61,0,58.616,0,4982.36,0
+1000,FG-006,Product F lubricant,620000,Activity allocation,FG,Finished goods,SOLVENT-REC,100501,UTIL,Utilities,,,,,58.539,0,0,0,58.539,2259.65,0,58.616,0,2051.58,0
+1000,FG-006,Product F lubricant,590000,Goods receipt from production,FG,Finished goods,,,,,FG-006,Product F lubricant,FG,Finished goods,-65129.395,-65129.395,0,0,0,-114692.87,176.1,-65129.395,-65129.395,-114692.87,176.1

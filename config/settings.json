@@ -1,0 +1,72 @@
+{
+  "_comment": "All site-specific values. Scripts read this file on every run; Refresh-Workbook copies the thresholds into workbook names.",
+  "plant": "1000",
+  "currency": "USD",
+  "fiscalYearStartMonth": 10,
+  "paths": {
+    "workbook": "Variance Workbook.xlsx",
+    "template": "template\\Variance Template.xlsx",
+    "database": "Variance.accdb",
+    "historyReport": "history\\Variance History.xlsx",
+    "logs": "logs",
+    "backup": "backup",
+    "inputs": "inputs"
+  },
+  "thresholds": {
+    "usd": 5000,
+    "pct": 0.05,
+    "minUsd": 1000,
+    "bomPct": 0.01
+  },
+  "capacity": {
+    "detailsRows": 2000,
+    "underLoadPct": -0.25,
+    "historyPeriods": 12
+  },
+  "tiers": {
+    "minHistory": 6,
+    "tier1Sigma": 3.0,
+    "tier2Sigma": 2.0,
+    "tier3Sigma": 1.5,
+    "tier1Pct": 0.10,
+    "coldStartTier1Usd": 25000,
+    "coldStartTier2Usd": 5000,
+    "capTier2Per30d": 10,
+    "capWidenSigma": 0.5,
+    "capWidenColdStartPct": 0.25
+  },
+  "aar": {
+    "businessDays": 5,
+    "fatigueBelow": 0.40,
+    "bandLow": 0.55,
+    "bandHigh": 0.75,
+    "conservativeAbove": 0.85
+  },
+  "ownerByType": {
+    "Usage": "Plant",
+    "Not issued": "Plant",
+    "Substitution / unplanned": "Master data",
+    "No plan - target by BOM": "Planning"
+  },
+  "actionByType": {
+    "Usage": "Plant to check dosing / yield of the driver component; Costing to confirm BOM quantity.",
+    "Not issued": "Plant to post the missing goods issue before period close.",
+    "Substitution / unplanned": "Master data to create the alternative BOM for the substitute component.",
+    "No plan - target by BOM": "Planning to release orders with a plan (target quantities)."
+  },
+  "machineHours": {
+    "_comment": "Rule A: one activity carries machine hours, other activities repeat the same hours (not added). Rule B (used per cost center x period when rule A is absent): paired activities, only types matching pairPattern count. Excluded activities are ignored.",
+    "singleActivity": "MACHHR",
+    "pairPattern": "^[A-Z0-9]+U$",
+    "exclude": ["IDLE"]
+  },
+  "equipment": [
+    { "cctr": "100101", "name": "REACTOR-A" },
+    { "cctr": "100102", "name": "REACTOR-B" },
+    { "cctr": "100201", "name": "DRYER-1" },
+    { "cctr": "100202", "name": "DRYER-2" },
+    { "cctr": "100301", "name": "MILL-1" },
+    { "cctr": "100401", "name": "PACK-LINE" },
+    { "cctr": "100501", "name": "SOLVENT-REC" }
+  ]
+}

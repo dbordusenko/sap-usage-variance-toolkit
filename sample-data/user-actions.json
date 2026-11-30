@@ -1,0 +1,69 @@
+{
+    "_comment":  "Demo only: what a user would type into UV Comments between weekly runs. applyAfter = run date after which the change is made (before the next run).",
+    "actions":  [
+                    {
+                        "applyAfter":  "2026-10-31",
+                        "issueId":  "UV-2027001-FG-001",
+                        "fields":  {
+                                       "Status":  "Reviewed",
+                                       "Reviewed on":  "2026-11-02",
+                                       "Owner group":  "Plant",
+                                       "Review result":  "Confirmed",
+                                       "Reviewer":  "Cost accountant",
+                                       "Review date":  "2026-11-02",
+                                       "Intervention on":  "2026-11-04",
+                                       "Intervention":  "Dosing of RM-101 re-checked; scale recalibrated",
+                                       "Decision on":  "2026-11-04",
+                                       "Decision":  "Recalibrate scale monthly",
+                                       "Root cause":  "Scale drift"
+                                   }
+                    },
+                    {
+                        "applyAfter":  "2026-11-30",
+                        "issueId":  "UV-2027002-FG-001",
+                        "fields":  {
+                                       "Status":  "Reviewed",
+                                       "Reviewed on":  "2026-12-01",
+                                       "Owner group":  "Plant",
+                                       "Review result":  "Confirmed",
+                                       "Reviewer":  "Cost accountant",
+                                       "Review date":  "2026-12-01",
+                                       "Due date":  "2026-12-20"
+                                   }
+                    },
+                    {
+                        "applyAfter":  "2026-12-08",
+                        "issueId":  "UV-2027002-FG-001",
+                        "fields":  {
+                                       "Intervention on":  "2026-12-14",
+                                       "Intervention":  "Dosing scale replaced",
+                                       "Decision on":  "2026-12-14",
+                                       "Decision":  "Replace dosing scale"
+                                   }
+                    },
+                    {
+                        "applyAfter":  "2026-12-08",
+                        "issueId":  "UV-2027003-FG-003",
+                        "fields":  {
+                                       "Status":  "Reviewed",
+                                       "Reviewed on":  "2026-12-09",
+                                       "Review result":  "Confirmed",
+                                       "Reviewer":  "Cost accountant",
+                                       "Review date":  "2026-12-09",
+                                       "Playbook invoked":  "Y",
+                                       "Intervention on":  "2026-12-10",
+                                       "Intervention":  "Goods issue of RM-107 posted for both orders (playbook PB-NI)"
+                                   }
+                    },
+                    {
+                        "applyAfter":  "2026-12-08",
+                        "issueId":  "UV-2027003-FG-005",
+                        "fields":  {
+                                       "Reviewed on":  "2026-12-09",
+                                       "Review result":  "False positive",
+                                       "Reviewer":  "Cost accountant",
+                                       "Review date":  "2026-12-09"
+                                   }
+                    }
+                ]
+}

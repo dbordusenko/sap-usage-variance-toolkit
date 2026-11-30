@@ -1,0 +1,17 @@
+# Access databases and lock files
+*.accdb
+*.laccdb
+*.ldb
+# Office temp / lock files
+~$*
+# Run output
+logs/
+backup/
+history/*.xlsx
+inputs/
+reports/
+load_result_*.json
+# Working copy of the workbook (the clean template lives in template/)
+/Variance Workbook.xlsx
+# local agent settings
+.claude/settings.local.json

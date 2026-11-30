@@ -1,0 +1,190 @@
+{
+    "seed":  20270101,
+    "snapshots":  [
+                      {
+                          "id":  "2701",
+                          "sapPeriod":  "2027001",
+                          "snapshotDate":  "2026-10-31",
+                          "orders":  34,
+                          "orderRows":  264,
+                          "materialRows":  62,
+                          "actualAmountUSD":  29454.12,
+                          "usageTotal":  22562.71,
+                          "byType":  {
+                                         "Usage":  18118.52,
+                                         "Not issued":  -25051.39,
+                                         "Substitution / unplanned":  27394.64,
+                                         "No plan - target by BOM":  2100.94
+                                     },
+                          "countByType":  {
+                                              "Usage":  69,
+                                              "Not issued":  1,
+                                              "Substitution / unplanned":  1,
+                                              "No plan - target by BOM":  4
+                                          },
+                          "noPlanOrders":  2,
+                          "over5K":  2,
+                          "over5Pct":  11,
+                          "missingTargetCpu":  0,
+                          "issuesAtOrAbove5K":  [
+                                                    {
+                                                        "material":  "FG-001",
+                                                        "usd":  17117.56,
+                                                        "tier":  2
+                                                    }
+                                                ]
+                      },
+                      {
+                          "id":  "2702",
+                          "sapPeriod":  "2027002",
+                          "snapshotDate":  "2026-11-30",
+                          "orders":  35,
+                          "orderRows":  274,
+                          "materialRows":  62,
+                          "actualAmountUSD":  34352.21,
+                          "usageTotal":  26819.29,
+                          "byType":  {
+                                         "Usage":  20911.19,
+                                         "Not issued":  -26436.3,
+                                         "Substitution / unplanned":  28677.93,
+                                         "No plan - target by BOM":  3666.46
+                                     },
+                          "countByType":  {
+                                              "Usage":  69,
+                                              "Not issued":  1,
+                                              "Substitution / unplanned":  1,
+                                              "No plan - target by BOM":  6
+                                          },
+                          "noPlanOrders":  3,
+                          "over5K":  2,
+                          "over5Pct":  12,
+                          "missingTargetCpu":  0,
+                          "issuesAtOrAbove5K":  [
+                                                    {
+                                                        "material":  "FG-001",
+                                                        "usd":  18738.95,
+                                                        "tier":  2
+                                                    },
+                                                    {
+                                                        "material":  "FG-004",
+                                                        "usd":  6071.1,
+                                                        "tier":  2
+                                                    }
+                                                ]
+                      },
+                      {
+                          "id":  "2703-w1",
+                          "sapPeriod":  "2027003",
+                          "snapshotDate":  "2026-12-08",
+                          "orders":  12,
+                          "orderRows":  98,
+                          "materialRows":  55,
+                          "actualAmountUSD":  -43437.09,
+                          "usageTotal":  -43073.66,
+                          "byType":  {
+                                         "Usage":  10751.6,
+                                         "Not issued":  -54815.54,
+                                         "Substitution / unplanned":  0,
+                                         "No plan - target by BOM":  990.29
+                                     },
+                          "countByType":  {
+                                              "Usage":  22,
+                                              "Not issued":  2,
+                                              "Substitution / unplanned":  0,
+                                              "No plan - target by BOM":  2
+                                          },
+                          "noPlanOrders":  1,
+                          "over5K":  2,
+                          "over5Pct":  7,
+                          "missingTargetCpu":  0,
+                          "issuesAtOrAbove5K":  [
+                                                    {
+                                                        "material":  "FG-001",
+                                                        "usd":  5493.62,
+                                                        "tier":  2
+                                                    },
+                                                    {
+                                                        "material":  "FG-003",
+                                                        "usd":  -54629.44,
+                                                        "tier":  1
+                                                    },
+                                                    {
+                                                        "material":  "FG-005",
+                                                        "usd":  5876.24,
+                                                        "tier":  2
+                                                    }
+                                                ]
+                      },
+                      {
+                          "id":  "2703-w2",
+                          "sapPeriod":  "2027003",
+                          "snapshotDate":  "2026-12-15",
+                          "orders":  17,
+                          "orderRows":  139,
+                          "materialRows":  61,
+                          "actualAmountUSD":  16544.02,
+                          "usageTotal":  14584.78,
+                          "byType":  {
+                                         "Usage":  13594.5,
+                                         "Not issued":  0,
+                                         "Substitution / unplanned":  0,
+                                         "No plan - target by BOM":  990.29
+                                     },
+                          "countByType":  {
+                                              "Usage":  36,
+                                              "Not issued":  0,
+                                              "Substitution / unplanned":  0,
+                                              "No plan - target by BOM":  2
+                                          },
+                          "noPlanOrders":  1,
+                          "over5K":  0,
+                          "over5Pct":  10,
+                          "missingTargetCpu":  0,
+                          "issuesAtOrAbove5K":  [
+                                                    {
+                                                        "material":  "FG-001",
+                                                        "usd":  11432.38,
+                                                        "tier":  2
+                                                    }
+                                                ]
+                      },
+                      {
+                          "id":  "2703",
+                          "sapPeriod":  "2027003",
+                          "snapshotDate":  "2026-12-31",
+                          "orders":  34,
+                          "orderRows":  266,
+                          "materialRows":  62,
+                          "actualAmountUSD":  30404.88,
+                          "usageTotal":  30633.38,
+                          "byType":  {
+                                         "Usage":  26516.71,
+                                         "Not issued":  -25696.6,
+                                         "Substitution / unplanned":  27813.69,
+                                         "No plan - target by BOM":  1999.58
+                                     },
+                          "countByType":  {
+                                              "Usage":  69,
+                                              "Not issued":  1,
+                                              "Substitution / unplanned":  1,
+                                              "No plan - target by BOM":  4
+                                          },
+                          "noPlanOrders":  2,
+                          "over5K":  2,
+                          "over5Pct":  16,
+                          "missingTargetCpu":  0,
+                          "issuesAtOrAbove5K":  [
+                                                    {
+                                                        "material":  "FG-001",
+                                                        "usd":  16877.36,
+                                                        "tier":  2
+                                                    },
+                                                    {
+                                                        "material":  "FG-005",
+                                                        "usd":  9144,
+                                                        "tier":  2
+                                                    }
+                                                ]
+                      }
+                  ]
+}

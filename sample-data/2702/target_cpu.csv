@@ -1,0 +1,20 @@
+Material Code,Material Description,Plant Code,Plant Description,Currency Code,UOM Code,Amount,LOT Size KG,Total Amount Per Unit
+RM-101,Monomer A,1000,Sample Plant 1000,USD,KG,310,100,3.1
+RM-102,Solvent B,1000,Sample Plant 1000,USD,KG,120,100,1.2
+RM-103,Monomer C,1000,Sample Plant 1000,USD,KG,240,100,2.4
+RM-104,Additive D,1000,Sample Plant 1000,USD,KG,230,100,2.3
+RM-105,Base resin E,1000,Sample Plant 1000,USD,KG,180,100,1.8
+RM-106,Catalyst F,1000,Sample Plant 1000,USD,KG,950,100,9.5
+RM-107,Stabilizer G,1000,Sample Plant 1000,USD,KG,2800,100,28
+RM-108,Filler H,1000,Sample Plant 1000,USD,KG,85,100,0.85
+RM-109,Binder J,1000,Sample Plant 1000,USD,KG,360,100,3.6
+RM-110,Reagent K,1000,Sample Plant 1000,USD,KG,280,100,2.8
+RM-111,Initiator L,1000,Sample Plant 1000,USD,KG,1400,100,14
+RM-112,Polymer M,1000,Sample Plant 1000,USD,KG,220,100,2.2
+RM-113,Treated water,1000,Sample Plant 1000,USD,KG,5,100,0.05
+RM-114,Base oil N,1000,Sample Plant 1000,USD,KG,140,100,1.4
+RM-115,Reagent K alternative,1000,Sample Plant 1000,USD,KG,305,100,3.05
+12345,Catalyst P,1000,Sample Plant 1000,USD,KG,4500,100,45
+PK-201,Wrapping film,1000,Sample Plant 1000,USD,KG,450,100,4.5
+INT-010,Intermediate resin 10,1000,Sample Plant 1000,USD,KG,320,100,3.2
+INT-011,Intermediate solution 11,1000,Sample Plant 1000,USD,KG,390,100,3.9

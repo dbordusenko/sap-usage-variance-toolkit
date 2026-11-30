@@ -1,0 +1,33 @@
+{
+  "_comment": "Pre-authorized response playbooks for Tier 1 alerts only. A playbook is a bounded set of actions agreed in advance, so the owner can act without a new approval cycle. maxUSD = largest |exposure| the playbook may be used for.",
+  "playbooks": [
+    {
+      "id": "PB-NI",
+      "trigger": "Not issued",
+      "owner": "Plant",
+      "actions": "Post the missing goods issue from the order's staging location; confirm quantity with the shift lead; no approval needed up to maxUSD.",
+      "maxUSD": 150000
+    },
+    {
+      "id": "PB-SUB",
+      "trigger": "Substitution / unplanned",
+      "owner": "Master data",
+      "actions": "Create the alternative BOM for the substitute component (valid from the order start date); notify Costing.",
+      "maxUSD": 100000
+    },
+    {
+      "id": "PB-NP",
+      "trigger": "No plan - target by BOM",
+      "owner": "Planning",
+      "actions": "Re-read the BOM into the open orders (new target quantities); block release of orders without plan.",
+      "maxUSD": 100000
+    },
+    {
+      "id": "PB-USE",
+      "trigger": "Usage",
+      "owner": "Plant",
+      "actions": "Check scale calibration and dosing of the driver component on the next batch; hold the next order if over-consumption repeats.",
+      "maxUSD": 75000
+    }
+  ]
+}
