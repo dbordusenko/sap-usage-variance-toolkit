@@ -107,7 +107,7 @@ try {
     foreach ($d in $done) { Write-Host "  $d" }
 } finally { Close-Excel $xl $wb }
 
-# cost center report -> xlsx (read by Snapshot-History through ACE)
+# cost center report -> xlsx (read by Snapshot-History -CctrReport)
 $cf = Join-Path $InputDir 'cctr.csv'
 if (Test-Path $cf) {
     $rows = Read-CsvRows $cf

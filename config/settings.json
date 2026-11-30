@@ -6,7 +6,7 @@
   "paths": {
     "workbook": "Variance Workbook.xlsx",
     "template": "template\\Variance Template.xlsx",
-    "database": "Variance.accdb",
+    "data": "Variance Data.xlsx",
     "historyReport": "history\\Variance History.xlsx",
     "logs": "logs",
     "backup": "backup",

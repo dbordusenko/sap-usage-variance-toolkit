@@ -1,7 +1,7 @@
 ﻿<#
 .SYNOPSIS
   Unit cost monitoring: actual vs target cost per kg by material and period, split material vs conversion.
-  Writes Access VA_Hist_UnitCost and the workbook sheet 'Unit Cost' (tables + chart).
+  Writes VA_Hist_UnitCost of the data workbook and the workbook sheet 'Unit Cost' (tables + chart).
 
 .DESCRIPTION
   Source: POSumm_Order_Detail (every loaded period; the latest load of a period replaces it).
@@ -18,38 +18,35 @@
   .\scripts\Update-UnitCost.ps1
 #>
 [CmdletBinding()]
-param([string]$WorkbookPath, [string]$AccessPath, [int]$Periods = 6, [datetime]$RunDate = (Get-Date).Date)
+param([string]$WorkbookPath, [string]$DataPath, [int]$Periods = 6, [datetime]$RunDate = (Get-Date).Date)
 . "$PSScriptRoot\Common.ps1"
 $Cfg = Get-Settings
 $WorkbookPath = Resolve-WorkbookPath $WorkbookPath
-$AccessPath = Resolve-DatabasePath $AccessPath
+$DataPath = Resolve-DataPath $DataPath
 Assert-NotLocked $WorkbookPath
 $excl = @($Cfg.machineHours.exclude)
 
-$ac = Open-Access $AccessPath
-try {
-    Ensure-Tables $ac @('VA_Hist_UnitCost')
-    $rows = Query $ac "SELECT [Period] AS xP, [Material] AS xM, [Material Desc] AS xD, [Order] AS xO, [Component] AS xC, [Activity Type] AS xA, [Actual Quantity KG] AS xK, [Actual Amount] AS xAA, [Target Amount] AS xTA, [Target Quantity] AS xTQ FROM POSumm_Order_Detail"
-    $hasT = @{}; foreach ($r in $rows.Rows) { if ((Num $r.xTQ) -ne 0) { $hasT["$(Txt $r.xP)|$(Txt $r.xO)"] = $true } }
-    $uc = @{}
-    foreach ($r in $rows.Rows) {
-        $p = Txt $r.xP; $m = Txt $r.xM; $k = "$p|$m"; $c = Txt $r.xC; $a = Txt $r.xA
-        if (-not $uc.ContainsKey($k)) { $uc[$k] = [pscustomobject]@{ P = $p; M = $m; D = (Txt $r.xD); Kg = 0.0; KgT = 0.0; AM = 0.0; AC = 0.0; TM = 0.0; TC = 0.0 } }
-        $x = $uc[$k]; $tgtOrder = $hasT.ContainsKey("$p|$(Txt $r.xO)")
-        if ($c -ne '' -and $c -eq $m) { $kg = [math]::Abs((Num $r.xK)); $x.Kg += $kg; if ($tgtOrder) { $x.KgT += $kg } }
-        elseif ($c -ne '') { $x.AM += (Num $r.xAA); $x.TM += (Num $r.xTA) }
-        elseif ($a -ne '' -and $excl -notcontains $a) { $x.AC += (Num $r.xAA); $x.TC += (Num $r.xTA) }
-    }
-    $snaps = @{}; foreach ($r in (Query $ac "SELECT YYPP, MAX(SnapshotDate) AS xD FROM VA_Hist_Usage WHERE SnapshotDate <= $(AccDate $RunDate.Date) GROUP BY YYPP").Rows) { $snaps[(Txt $r.YYPP)] = ([datetime]$r.xD).Date }
-    $tx = $ac.BeginTransaction()
-    try {
-        foreach ($p in @($uc.Values | ForEach-Object { $_.P } | Sort-Object -Unique)) { [void](Exec $ac "DELETE FROM VA_Hist_UnitCost WHERE YYPP = '$p'" $tx) }
-        $ins = New-Cmd $ac 'INSERT INTO VA_Hist_UnitCost (SnapshotDate, YYPP, Material, MaterialDesc, KgProduced, KgWithTarget, ActMaterialUSD, ActConversionUSD, TgtMaterialUSD, TgtConversionUSD) VALUES (?,?,?,?,?,?,?,?,?,?)' @($TD, $TW, $TW, $TW, $TF, $TF, $TF, $TF, $TF, $TF) $tx
-        foreach ($x in $uc.Values) { if ($x.Kg -le 0) { continue }; [void](Invoke-Cmd $ins @($(if ($snaps.ContainsKey($x.P)) { $snaps[$x.P] } else { $null }), $x.P, $x.M, (Cut $x.D 120), $x.Kg, $x.KgT, $x.AM, $x.AC, $x.TM, $x.TC)) }
-        $tx.Commit()
-    } catch { $tx.Rollback(); throw }
-} finally { $ac.Close() }
-
+$store = Open-Store $DataPath
+$snaps = Get-LastSnapshots $store.Tables['VA_Hist_Usage'] $RunDate.Date.AddDays(1).AddSeconds(-1)
+# only periods that had a snapshot on or before the run date (a replay of an earlier date ignores later loads)
+$rows = @($store.Tables['POSumm_Order_Detail'] | Where-Object { $snaps.ContainsKey($_.Period) })
+$hasT = @{}; foreach ($r in $rows) { if ((Num $r.'Target Quantity') -ne 0) { $hasT["$(Txt $r.Period)|$(Txt $r.Order)"] = $true } }
+$uc = @{}
+foreach ($r in $rows) {
+    $p = Txt $r.Period; $m = Txt $r.Material; $k = "$p|$m"; $c = Txt $r.Component; $a = Txt $r.'Activity Type'
+    if (-not $uc.ContainsKey($k)) { $uc[$k] = [pscustomobject]@{ P = $p; M = $m; D = (Txt $r.'Material Desc'); Kg = 0.0; KgT = 0.0; AM = 0.0; AC = 0.0; TM = 0.0; TC = 0.0 } }
+    $x = $uc[$k]; $tgtOrder = $hasT.ContainsKey("$p|$(Txt $r.Order)")
+    if ($c -ne '' -and $c -eq $m) { $kg = [math]::Abs((Num $r.'Actual Quantity KG')); $x.Kg += $kg; if ($tgtOrder) { $x.KgT += $kg } }
+    elseif ($c -ne '') { $x.AM += (Num $r.'Actual Amount'); $x.TM += (Num $r.'Target Amount') }
+    elseif ($a -ne '' -and $excl -notcontains $a) { $x.AC += (Num $r.'Actual Amount'); $x.TC += (Num $r.'Target Amount') }
+}
+if (-not @($uc.Values | Where-Object { $_.Kg -gt 0 })) { throw 'No output lines (component = material) in POSumm_Order_Detail for periods with a snapshot - load the exports first (nothing was changed).' }
+$periodsNow = @($uc.Values | Where-Object { $_.Kg -gt 0 } | ForEach-Object { $_.P } | Sort-Object -Unique)
+$keep = New-Object System.Collections.Generic.List[object]
+foreach ($r in $store.Tables['VA_Hist_UnitCost']) { if ($periodsNow -notcontains $r.YYPP) { $keep.Add($r) } }
+foreach ($x in $uc.Values) { if ($x.Kg -le 0) { continue }; $keep.Add((New-StoreRow 'VA_Hist_UnitCost' @{ SnapshotDate = $(if ($snaps.ContainsKey($x.P)) { $snaps[$x.P] } else { $null }); YYPP = $x.P; Material = $x.M; MaterialDesc = (Cut $x.D 120); KgProduced = $x.Kg; KgWithTarget = $x.KgT; ActMaterialUSD = $x.AM; ActConversionUSD = $x.AC; TgtMaterialUSD = $x.TM; TgtConversionUSD = $x.TC })) }
+Set-Table $store 'VA_Hist_UnitCost' $keep
+Save-Store $store
 $data = @($uc.Values | Where-Object { $_.Kg -gt 0 })
 if (-not $data) { throw 'No output lines (component = material) in POSumm_Order_Detail - load the exports first.' }
 $per = @($data | ForEach-Object { $_.P } | Sort-Object -Unique | Select-Object -Last $Periods); $lastP = $per[-1]

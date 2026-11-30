@@ -50,7 +50,7 @@ $HdrUV = @('Material Code', 'Comment', 'Period', 'Status (Auto / Reviewed / Clos
     'Time to close (d) = Resolved on - First detected', 'Overdue', 'Tier', 'Threshold basis', 'Alert generated (Td)', 'Routed to', 'Routed on', 'Intervention on (Tr)',
     'Intervention (what was done)', 'Review result (Confirmed / False positive / Pending)', 'Reviewer', 'Review date', 'Playbook', 'Playbook invoked (Y/N)', 'Source as of',
     'Data lag (d) = Td - Source as of', 'DT (d) = Tr - Td', 'DT business days', 'Ack lag (d) = Reviewed on - Td', 'Action lag (d) = Tr - Reviewed on', 'Alert no.', 'Mature for AAR (1/0)', 'Acted within AARDays (1/0)')
-$HdrLog = @('Run date/time', 'SAP period', 'Access YYPP', 'Validation status', 'Failed checks', 'Order_Detail rows loaded', 'Material rows loaded', 'Total Usage F/(U)', 'Usage', 'Not issued',
+$HdrLog = @('Run date/time', 'SAP period', 'YYPP', 'Validation status', 'Failed checks', 'Order_Detail rows loaded', 'Material rows loaded', 'Total Usage F/(U)', 'Usage', 'Not issued',
     'Substitution', 'No plan (BOM)', 'Comments written', 'Comments kept (Reviewed)', 'Notes')
 
 function Hdr($ws, [int]$row, [string[]]$h) { Put-Block $ws $row 1 @(, $h); $rg = $ws.Range($ws.Cells.Item($row, 1), $ws.Cells.Item($row, $h.Count)); $rg.Font.Bold = $true; $rg.Interior.Color = $HDRFILL; $rg.WrapText = $true }
@@ -127,7 +127,7 @@ try {
     F $ws "T2:T$N" "=IF(OR(E2=`"`",E2=0,E2=B2,N(${rp}J7)=0),`"`",IF($outKg=0,`"`",IFERROR($outKg*$bomQty,`"not in BOM`")))"
     F $ws "U2:U$N" "=IF(ISNUMBER(T2),T2/${rp}J7-1,`"`")"
     F $ws "V2:V$N" '=IF(OR(E2="",E2=0,E2=B2),"",IFERROR(SUMIFS(Production!$I:$I,Production!$H:$H,D2),0))'
-    # formats keep full precision in the displayed text: ACE (IMEX=1) reads mixed columns as displayed text
+    # formats with enough decimals to read the values on screen
     $ws.Range("H2:J$N").NumberFormat = '#,##0.000###'; $ws.Range("K2:K$N").NumberFormat = '#,##0.00##'; $ws.Range("M2:M$N").NumberFormat = '0.0000##'
     $ws.Range("N2:N$N").NumberFormat = '#,##0.000###'; $ws.Range("O2:O$N").NumberFormat = '#,##0.00##;[Red]-#,##0.00##;0'; $ws.Range("R2:R$N").NumberFormat = '0.0%'; $ws.Range("U2:U$N").NumberFormat = '0.0%'
     $ws.Range("T2:T$N").NumberFormat = '#,##0.000'; $ws.Range("V2:V$N").NumberFormat = '#,##0'
@@ -191,7 +191,7 @@ try {
         @(12, 'Data capacity: Report Pivot data rows | Details capacity', "=IFERROR(MATCH(`"Grand Total`",'Report Pivot'!A:A,0)-7,0)", "=ROWS(${d}A2:A$N)", ''),
         @(13, 'Formula errors (Details, Report Pivot, UV Comments)', '', "=SUMPRODUCT(--ISERROR(${d}A2:V$N))+SUMPRODUCT(--ISERROR('Report Pivot'!A6:P$RPL))+SUMPRODUCT(--ISERROR('UV Comments'!A2:AY$UVL))", 'Must be 0'),
         @(14, 'Tie-out: total - sum of the four types', '=ROUND(B4-SUM(B5:B8),2)', '', 'Must be 0'),
-        @(15, 'Last load Access = Excel (Run Log)', '', "=IFERROR(LOOKUP(2,1/('Run Log'!D2:D5000<>`"`"),'Run Log'!D2:D5000),`"no run yet`")", 'PASS = rows and Actual Amount USD tie (load committed)')
+        @(15, 'Last load: data workbook = export (Run Log)', '', "=IFERROR(LOOKUP(2,1/('Run Log'!D2:D5000<>`"`"),'Run Log'!D2:D5000),`"no run yet`")", 'PASS = rows and Actual Amount USD tie (load committed)')
     )
     foreach ($r in $rows) { $ws.Cells.Item($r[0], 1).Value2 = $r[1]; if ($r[2]) { $ws.Cells.Item($r[0], 2).Formula2 = $r[2] }; if ($r[3]) { $ws.Cells.Item($r[0], 3).Formula2 = $r[3] }; if ($r[4]) { $ws.Cells.Item($r[0], 4).Value2 = $r[4] } }
     F $ws 'D12' '=IF(B12<=C12,"OK - "&TEXT(B12/C12,"0%")&" used","EXCEEDED - run scripts\Extend-Capacity.ps1 -Rows "&ROUNDUP(B12*1.5,-3))'

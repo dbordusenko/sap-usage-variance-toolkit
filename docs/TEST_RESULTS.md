@@ -1,6 +1,6 @@
-# Test results
+﻿# Test results
 
-`scripts\Test-Template.ps1` on 2026-11-29 19:01: **33 passed, 0 failed** (16.6 min; two full replays of the 5 synthetic snapshots + a rerun of the last date).
+`scripts\Test-Template.ps1` on 2026-11-29 20:55: **33 passed, 0 failed** (73.7 min; two full replays of the 5 synthetic snapshots + a rerun of the last date).
 
 | Check | Result | Detail |
 |---|---|---|
@@ -9,9 +9,9 @@
 | Snapshot 2703-w1: Usage F/(U) by type = expected | PASS | total -43073.66 |
 | Snapshot 2703-w2: Usage F/(U) by type = expected | PASS | total 14584.78 |
 | Snapshot 2703: Usage F/(U) by type = expected | PASS | total 30633.38 |
-| Access period 2701 rows and Actual Amount = export | PASS | order rows 264/264, material rows 62/62, USD 29,454.12/29,454.12 |
-| Access period 2702 rows and Actual Amount = export | PASS | order rows 274/274, material rows 62/62, USD 34,352.21/34,352.21 |
-| Access period 2703 rows and Actual Amount = export | PASS | order rows 266/266, material rows 62/62, USD 30,404.88/30,404.88 |
+| Data workbook period 2701 rows and Actual Amount = export | PASS | order rows 264/264, material rows 62/62, USD 29,454.12/29,454.12 |
+| Data workbook period 2702 rows and Actual Amount = export | PASS | order rows 274/274, material rows 62/62, USD 34,352.21/34,352.21 |
+| Data workbook period 2703 rows and Actual Amount = export | PASS | order rows 266/266, material rows 62/62, USD 30,404.88/30,404.88 |
 | Issues created for every material >= threshold | PASS | 6 issues: UV-2027001-FG-001, UV-2027002-FG-001, UV-2027002-FG-004, UV-2027003-FG-001, UV-2027003-FG-003, UV-2027003-FG-005 |
 | FG-003: Tier 1 alert with playbook, intervention in 2 business days, closed 2026-12-15 | PASS | tier 1, playbook PB-NI, resolved 2026-12-15 |
 | FG-005: closed 2026-12-15 and reopened 2026-12-31 (2 alerts) | PASS | reopened 2026-12-31 |

@@ -28,7 +28,7 @@ param([string]$TermsFile, [string]$HarvestFile, [string[]]$Allow = @(), [switch]
 $root = $script:Root
 if (-not $Report) { $Report = Join-Path $root 'docs\ANONYMIZATION_CHECK.md' }
 $ignoredDirs = @('logs', 'backup', 'history', 'inputs', 'reports', '.git')
-$ignoredFiles = @('Variance Workbook.xlsx', 'Variance.accdb')
+$ignoredFiles = @('Variance Workbook.xlsx', 'Variance Data.xlsx')
 
 # ---------------- terms ----------------
 $terms = New-Object System.Collections.Generic.List[object]
@@ -63,7 +63,7 @@ function Scan-Text([string]$text, [string]$where, [string]$relFile) {
 $files = @(Get-ChildItem $root -Recurse -File -Force | Where-Object {
         $rel = $_.FullName.Substring($root.Length + 1)
         $top = $rel.Split('\')[0]
-        $IncludeIgnored -or (($ignoredDirs -notcontains $top) -and ($ignoredFiles -notcontains $rel) -and $_.Name -notlike '~$*' -and $_.Extension -notin '.accdb', '.laccdb')
+        $IncludeIgnored -or (($ignoredDirs -notcontains $top) -and ($ignoredFiles -notcontains $rel) -and $_.Name -notlike '~$*')
     })
 $tmp = Join-Path $env:TEMP ('va_scan_' + $PID); $null = New-Item -ItemType Directory -Force $tmp
 $parts = 0; $struct = New-Object System.Collections.Generic.List[string]

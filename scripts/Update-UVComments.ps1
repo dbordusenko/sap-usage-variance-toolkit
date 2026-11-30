@@ -4,7 +4,7 @@
   latest history snapshot, assigns the severity tier, routes the alert and writes a data-only comment.
 
 .DESCRIPTION
-  Run after Snapshot-History.ps1 -Apply (Run-Weekly step 5). Reads Access (VA_Hist_Usage, VA_Threshold_Log), writes
+  Run after Snapshot-History.ps1 -Apply (Run-Weekly step 5). Reads the data workbook (VA_Hist_Usage, VA_Threshold_Log), writes
   only the workbook. Field ownership (README):
     write-once  : A Material, C Period, G First detected, Q Issue ID, W Exposure first logged, AG Alert generated (per alert)
     every run   : E Updated, X Current exposure, Y Peak, Z Last seen >= threshold, AE Tier, AF Threshold basis, AQ Source as of
@@ -23,42 +23,45 @@
   .\scripts\Update-UVComments.ps1 -RunDate 2026-12-31
 #>
 [CmdletBinding()]
-param([string]$WorkbookPath, [string]$AccessPath, [datetime]$RunDate = (Get-Date).Date)
+param([string]$WorkbookPath, [string]$DataPath, [datetime]$RunDate = (Get-Date).Date)
 . "$PSScriptRoot\Common.ps1"
 $Cfg = Get-Settings
 $RunDate = $RunDate.Date
 $WorkbookPath = Resolve-WorkbookPath $WorkbookPath
-$AccessPath = Resolve-DatabasePath $AccessPath
+$DataPath = Resolve-DataPath $DataPath
 Assert-NotLocked $WorkbookPath
 $pbFile = Get-RootPath 'config\playbooks.json'
 $Playbooks = @(); if (Test-Path $pbFile) { $Playbooks = @((Get-Content $pbFile -Raw -Encoding UTF8 | ConvertFrom-Json).playbooks) }
 $T = $Cfg.tiers; $thr = [double]$T.coldStartTier2Usd
-Write-Host "Workbook: $WorkbookPath`nAccess  : $AccessPath`nRun     : $(DStr $RunDate)"
+Write-Host "Workbook: $WorkbookPath`nData    : $DataPath`nRun     : $(DStr $RunDate)"
 
 # ---------------- period of the workbook ----------------
-$xc = Open-ExcelData $WorkbookPath
-$sap = Txt (Query $xc "SELECT * FROM [Report Pivot`$A1:B3]").Rows[1][1]
-$xc.Close()
+$sap = Txt (Read-Ranges $WorkbookPath @{ top = "'Report Pivot'!A1:B3" }).top[2, 2]
 if ($sap -notmatch '^\d{7}$') { throw "'Report Pivot'!B2 = '$sap' - run Refresh-Workbook.ps1 first." }
 $yypp = Get-Yypp $sap
 
-# ---------------- Access: snapshot, history, widening ----------------
-$ac = Open-Access $AccessPath
-try {
-    $sn = Query $ac "SELECT MAX(SnapshotDate) AS xD FROM VA_Hist_Usage WHERE YYPP='$yypp' AND SnapshotDate <= $(AccDate $RunDate)"
-    if ($sn.Rows[0].xD -is [DBNull]) { throw "No snapshot for period $yypp on or before $(DStr $RunDate) - run Snapshot-History.ps1 -Apply first." }
-    $snapD = ([datetime]$sn.Rows[0].xD).Date
-    $lines = Query $ac "SELECT Material, MaterialDesc, OrderNo, Component, ComponentDesc, VarianceType, ActQty, TgtQty, TargetCPU, UsageQty, UsageUSD FROM VA_Hist_Usage WHERE YYPP='$yypp' AND SnapshotDate=$(AccDate $snapD)"
-    # final snapshot of every earlier period (history for tiers and repeat detection)
-    $prior = Query $ac "SELECT u.YYPP AS xP, u.Material AS xM, u.Component AS xC, u.VarianceType AS xT, SUM(u.UsageUSD) AS xU FROM VA_Hist_Usage AS u INNER JOIN (SELECT YYPP, MAX(SnapshotDate) AS LastSnap FROM VA_Hist_Usage WHERE YYPP < '$yypp' GROUP BY YYPP) AS l ON (u.YYPP = l.YYPP) AND (u.SnapshotDate = l.LastSnap) GROUP BY u.YYPP, u.Material, u.Component, u.VarianceType"
-    $widen = @{}
-    if (Has-Table $ac 'VA_Threshold_Log') { foreach ($r in (Query $ac "SELECT Material, SUM(WidenSigma) AS xS, SUM(WidenPct) AS xP FROM VA_Threshold_Log WHERE RunDate <= $(AccDate $RunDate) GROUP BY Material").Rows) { $widen[(Txt $r.Material)] = @((Num $r.xS), (Num $r.xP)) } }
-} finally { $ac.Close() }
-Write-Host "Period $sap, snapshot $(DStr $snapD): $($lines.Rows.Count) usage lines"
-
+# ---------------- data store: snapshot, history, widening (read-only here) ----------------
+$store = Open-Store $DataPath
+$hist = $store.Tables['VA_Hist_Usage']
+$snapD = $null; foreach ($r in $hist) { if ($r.YYPP -eq $yypp -and $r.SnapshotDate.Date -le $RunDate -and ($null -eq $snapD -or $r.SnapshotDate.Date -gt $snapD)) { $snapD = $r.SnapshotDate.Date } }
+if ($null -eq $snapD) { throw "No snapshot for period $yypp on or before $(DStr $RunDate) - run Snapshot-History.ps1 -Apply first." }
+$lines = @($hist | Where-Object { $_.YYPP -eq $yypp -and $_.SnapshotDate.Date -eq $snapD })
+# final snapshot of every earlier period (history for tiers and repeat detection)
+$lastSnap = Get-LastSnapshots $hist $RunDate
+$priorAgg = @{}
+foreach ($r in $hist) {
+    if ($r.YYPP -ge $yypp -or -not $lastSnap.ContainsKey($r.YYPP) -or $r.SnapshotDate -ne $lastSnap[$r.YYPP]) { continue }
+    $k = "$($r.YYPP)|$($r.Material)|$($r.Component)|$($r.VarianceType)"
+    if (-not $priorAgg.ContainsKey($k)) { $priorAgg[$k] = [pscustomobject]@{ xP = $r.YYPP; xM = $r.Material; xC = $r.Component; xT = $r.VarianceType; xU = 0.0 } }
+    $priorAgg[$k].xU += (Num $r.UsageUSD)
+}
+$prior = @($priorAgg.Values)
+$widen = @{}
+foreach ($r in $store.Tables['VA_Threshold_Log']) { if ($r.RunDate.Date -le $RunDate) { $m = Txt $r.Material; if (-not $widen.ContainsKey($m)) { $widen[$m] = @(0.0, 0.0) }; $widen[$m] = @(($widen[$m][0] + (Num $r.WidenSigma)), ($widen[$m][1] + (Num $r.WidenPct))) } }
+Write-Host "Period $sap, snapshot $(DStr $snapD): $($lines.Count) usage lines"
 # per material totals and per component drivers
 $mat = @{}
-foreach ($r in $lines.Rows) {
+foreach ($r in $lines) {
     $m = Txt $r.Material
     if (-not $mat.ContainsKey($m)) { $mat[$m] = [pscustomobject]@{ Mat = $m; Desc = (Txt $r.MaterialDesc); USD = 0.0; TgtUSD = 0.0; Comp = @{} } }
     $x = $mat[$m]; $u = Num $r.UsageUSD; $x.USD += $u; $x.TgtUSD += [math]::Abs((Num $r.TgtQty) * (Num $r.TargetCPU))
@@ -68,11 +71,11 @@ foreach ($r in $lines.Rows) {
     $y.Orders[(Txt $r.OrderNo)] = 1; $vt = Txt $r.VarianceType; $y.Types[$vt] = (Num $y.Types[$vt]) + $u
 }
 $histMat = @{}; $histComp = @{}
-foreach ($r in $prior.Rows) {
+foreach ($r in $prior) {
     $k = "$(Txt $r.xM)|$(Txt $r.xP)"; $histMat[$k] = (Num $histMat[$k]) + (Num $r.xU)
     $kc = "$(Txt $r.xM)|$(Txt $r.xC)|$(Txt $r.xP)"; $histComp[$kc] = (Num $histComp[$kc]) + (Num $r.xU)
 }
-$priorPeriods = @($prior.Rows | ForEach-Object { Txt $_.xP } | Sort-Object -Unique)
+$priorPeriods = @($prior | ForEach-Object { Txt $_.xP } | Sort-Object -Unique)
 
 function Get-Tier($x) {
     $abs = [math]::Abs($x.USD); $pct = if ($x.TgtUSD -gt 0) { $abs / $x.TgtUSD } else { 0.0 }

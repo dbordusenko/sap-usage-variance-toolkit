@@ -1,7 +1,7 @@
 # Anonymization check
 
-Run: 2026-11-29 19:02 by `scripts\Scan-Anonymization.ps1`. Scope: 79 files (including run outputs ignored by git), 42 parts inside .xlsx files.
-Private term lists: terms file; harvested list - kept outside the repository, terms are not listed here. Whitelisted: 2 term/file pair(s).
+Run: 2026-11-29 21:00 by `scripts\Scan-Anonymization.ps1`. Scope: 86 files (repository content; run outputs ignored by git excluded), 166 parts inside .xlsx files.
+Private term lists: terms file; harvested list - kept outside the repository, terms are not listed here. Whitelisted: 4 term/file pair(s).
 
 **Result: 0 match(es); workbook structure findings: 0.**
 
@@ -30,3 +30,5 @@ Private term lists: terms file; harvested list - kept outside the repository, te
 Workbook structure (connections, external links, add-ins, macros, custom XML, document properties):
 
 - none found
+
+Local git metadata (.git) was checked separately: the only e-mail there is the neutral commit identity `variance-analysis-template@users.noreply.local`.

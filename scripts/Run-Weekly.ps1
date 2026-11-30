@@ -4,7 +4,7 @@
 
    1 Workbook   Refresh-Workbook.ps1       rebuild Report Pivot, refresh pivots, recalculate, gates (period, capacity, formula errors)
    2 Load gate  Load-POSumm.ps1 dry run    continue only if every Excel column is mapped, both sheets have rows and one period
-   3 Load       Load-POSumm.ps1 -Apply     transaction, committed only if rows and Actual Amount USD tie
+   3 Load       Load-POSumm.ps1 -Apply     data workbook; committed only if rows and Actual Amount USD tie (else restored)
    4 Snapshot   Snapshot-History.ps1 -Apply (+ -CctrReport, or the newest inputs\CCTR*.xlsx of the period)
    5 Issues     Update-UVComments.ps1      issue register, tiers, routing, comments
    6 Issue log  Sync-IssueLog.ps1 -Apply   events, alerts, frequency cap
@@ -21,19 +21,19 @@
 .EXAMPLE
   .\scripts\Run-Weekly.ps1
   .\scripts\Run-Weekly.ps1 -RunDate 2026-12-31 -CctrReport '.\inputs\CCTR 2703.xlsx'
-  .\scripts\Run-Weekly.ps1 -NoLoad          # skip the Access load (steps 2-3)
+  .\scripts\Run-Weekly.ps1 -NoLoad          # skip the load into the data workbook (steps 2-3)
 #>
 [CmdletBinding()]
-param([string]$WorkbookPath, [string]$AccessPath, [datetime]$RunDate = (Get-Date).Date, [string]$CctrReport, [switch]$NoLoad)
+param([string]$WorkbookPath, [string]$DataPath, [datetime]$RunDate = (Get-Date).Date, [string]$CctrReport, [switch]$NoLoad)
 . "$PSScriptRoot\Common.ps1"
 $Cfg = Get-Settings
 $RunDate = $RunDate.Date
 $WorkbookPath = Resolve-WorkbookPath $WorkbookPath
-$AccessPath = Resolve-DatabasePath $AccessPath
+$DataPath = Resolve-DataPath $DataPath
 $logs = Get-RootPath $Cfg.paths.logs; $null = New-Item -ItemType Directory -Force $logs
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $logFile = Join-Path $logs "weekly_$stamp.log"
-$summary = [ordered]@{ started = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); runDate = (DStr $RunDate); workbook = $WorkbookPath; access = $AccessPath; steps = @(); result = 'RUNNING' }
+$summary = [ordered]@{ started = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); runDate = (DStr $RunDate); workbook = $WorkbookPath; data = $DataPath; steps = @(); result = 'RUNNING' }
 
 $lockPath = Join-Path $logs 'run-weekly.lock'; $lockStream = $null
 for ($try = 0; $try -lt 2 -and -not $lockStream; $try++) {
@@ -49,7 +49,7 @@ $b = [Text.Encoding]::UTF8.GetBytes("pid $PID started $($summary.started)"); $lo
 function Log([string]$m, [string]$color = 'Gray') { $l = "{0:HH:mm:ss} {1}" -f (Get-Date), $m; Write-Host $l -ForegroundColor $color; Add-Content -Path $logFile -Value $l -Encoding UTF8 }
 function Run-Script([string]$name, [string[]]$scriptArgs) {
     $file = Join-Path $PSScriptRoot $name
-    $exe = Join-Path $PSHOME 'powershell.exe'   # same bitness as this host (ACE / Excel bitness)
+    $exe = Join-Path $PSHOME 'powershell.exe'   # same PowerShell as this host
     $out = & $exe -NoProfile -ExecutionPolicy Bypass -File $file @scriptArgs 2>&1 | ForEach-Object { "$_" }
     $code = $LASTEXITCODE
     Add-Content -Path $logFile -Value ($out -join "`r`n") -Encoding UTF8
@@ -65,7 +65,7 @@ function Step([string]$title, [scriptblock]$body) {
     if ($st.status -ne 'OK') { throw "Step '$title' failed: $($st.note)" }
 }
 function Must($r) { if ($r.Code -ne 0) { throw (($r.Out | Select-Object -Last 4) -join ' | ') } }
-$wbA = @('-WorkbookPath', $WorkbookPath); $acA = @('-AccessPath', $AccessPath); $rdA = @('-RunDate', (DStr $RunDate))
+$wbA = @('-WorkbookPath', $WorkbookPath); $acA = @('-DataPath', $DataPath); $rdA = @('-RunDate', (DStr $RunDate))
 
 try {
     Log "Weekly run started: run date $(DStr $RunDate), workbook $WorkbookPath (log $logFile)"
@@ -73,7 +73,7 @@ try {
     if (-not $NoLoad) {
         Step '2 Load gate (dry run)' {
             $gateStart = (Get-Date).AddSeconds(-2)
-            $r = Run-Script 'Load-POSumm.ps1' @('-ExcelPath', $WorkbookPath, '-AccessPath', $AccessPath); Must $r
+            $r = Run-Script 'Load-POSumm.ps1' @('-ExcelPath', $WorkbookPath, '-DataPath', $DataPath); Must $r
             $j = Get-ChildItem $logs -Filter 'load_result_*.json' | Where-Object { $_.LastWriteTime -ge $gateStart } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
             if (-not $j) { throw 'gate not passed - the dry run wrote no load_result_*.json' }
             $res = Get-Content $j.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -90,18 +90,18 @@ try {
             if ($bad) { throw ('gate not passed - load NOT applied: ' + ($bad -join '; ')) }
             "period $($pers[0]); " + (($res.tables | ForEach-Object { "$($_.table) $($_.excel_rows) rows, USD {0:N2}" -f [double]$_.excel_actual_usd }) -join '; ')
         }
-        Step '3 Load to Access (-Apply)' {
-            $r = Run-Script 'Load-POSumm.ps1' @('-ExcelPath', $WorkbookPath, '-AccessPath', $AccessPath, '-Apply')
+        Step '3 Load to the data workbook (-Apply)' {
+            $r = Run-Script 'Load-POSumm.ps1' @('-ExcelPath', $WorkbookPath, '-DataPath', $DataPath, '-Apply')
             $tie = @($r.Out | Where-Object { $_ -match 'TIES|DOES NOT TIE' })
             if ($r.Code -ne 0) { throw ('load FAILED (rolled back): ' + (($tie + ($r.Out | Select-Object -Last 2)) -join ' | ')) }
             ($tie -join ' | ')
         }
     }
     Step '4 History snapshot' {
-        $a = @('-ExcelPath', $WorkbookPath, '-AccessPath', $AccessPath, '-SnapshotDate', (DStr $RunDate), '-Apply')
+        $a = @('-ExcelPath', $WorkbookPath, '-DataPath', $DataPath, '-SnapshotDate', (DStr $RunDate), '-Apply')
         $cc = $CctrReport
         if (-not $cc) {
-            $xc = Open-ExcelData $WorkbookPath; $sapP = Txt (Query $xc "SELECT * FROM [Report Pivot`$A1:B3]").Rows[1][1]; $xc.Close()
+            $sapP = Txt (Read-Ranges $WorkbookPath @{ top = "'Report Pivot'!A1:B3" }).top[2, 2]
             $f = Get-ChildItem (Get-RootPath $Cfg.paths.inputs) -Filter "CCTR $(Get-Yypp $sapP)*.xlsx" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
             if ($f) { $cc = $f.FullName }
         }
@@ -110,7 +110,7 @@ try {
         (($r.Out | Where-Object { $_ -match 'Saved snapshot|CCTR report sheet' }) -join ' | ')
     }
     Step '5 Issue register (UV Comments)' { $r = Run-Script 'Update-UVComments.ps1' ($wbA + $acA + $rdA); Must $r; (($r.Out | Where-Object { $_ -match 'UV Comments:' }) -join ' ') }
-    Step '6 Issue event log and alerts' { $r = Run-Script 'Sync-IssueLog.ps1' @('-ExcelPath', $WorkbookPath, '-AccessPath', $AccessPath, '-RunDate', (DStr $RunDate), '-Apply'); Must $r; (($r.Out | Where-Object { $_ -match 'Written:|AAR' }) -join ' | ') }
+    Step '6 Issue event log and alerts' { $r = Run-Script 'Sync-IssueLog.ps1' @('-ExcelPath', $WorkbookPath, '-DataPath', $DataPath, '-RunDate', (DStr $RunDate), '-Apply'); Must $r; (($r.Out | Where-Object { $_ -match 'Written:|AAR' }) -join ' | ') }
     Step '7 History report' { $r = Run-Script 'Build-HistoryReport.ps1' ($acA + $rdA + @('-Months', '14')); Must $r; (($r.Out | Where-Object { $_ -match 'Report:' }) -join ' ') }
     Step '8 Equipment Load and charts' { $r = Run-Script 'Update-EquipmentLoad.ps1' $wbA; Must $r; (($r.Out | Where-Object { $_ -match 'Equipment Load:' }) -join ' ') }
     Step '9 Unit cost' { $r = Run-Script 'Update-UnitCost.ps1' ($wbA + $acA + $rdA); Must $r; (($r.Out | Where-Object { $_ -match 'Unit Cost:' }) -join ' ') }

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Builds the 'KPI' sheet of the workbook and appends the run's KPIs to Access table VA_KPI_History.
+  Builds the 'KPI' sheet of the workbook and appends the run's KPIs to VA_KPI_History of the data workbook.
 
 .DESCRIPTION
   Run after Snapshot-History, Update-UVComments, Sync-IssueLog, Build-HistoryReport and Update-UnitCost (Run-Weekly).
@@ -19,53 +19,49 @@
    7 KPI history (VA_KPI_History): one row per snapshot
 #>
 [CmdletBinding()]
-param([string]$WorkbookPath, [string]$AccessPath, [datetime]$RunDate = (Get-Date).Date, [int]$KeepBackups = 10)
+param([string]$WorkbookPath, [string]$DataPath, [datetime]$RunDate = (Get-Date).Date, [int]$KeepBackups = 10)
 . "$PSScriptRoot\Common.ps1"
 $Cfg = Get-Settings
 $WorkbookPath = Resolve-WorkbookPath $WorkbookPath
-$AccessPath = Resolve-DatabasePath $AccessPath
+$DataPath = Resolve-DataPath $DataPath
 Assert-NotLocked $WorkbookPath
 $RunDate = $RunDate.Date
 $aarDays = [int]$Cfg.aar.businessDays
-Write-Host "Workbook: $WorkbookPath`nAccess  : $AccessPath`nRun     : $(DStr $RunDate)"
+Write-Host "Workbook: $WorkbookPath`nData    : $DataPath`nRun     : $(DStr $RunDate)"
+function DD($x) { if ($null -eq $x) { return $null }; return ([datetime]$x).Date }
 
-# ---------------- Access: read ----------------
-$ac = Open-Access $AccessPath
-Ensure-Tables $ac @('VA_KPI_History', 'VA_Alerts', 'VA_Threshold_Log', 'VA_Hist_UnitCost')
-$snapRow = Query $ac "SELECT TOP 1 YYPP AS xP, SapPeriod AS xS, MAX(SnapshotDate) AS xD FROM VA_Hist_Usage WHERE SnapshotDate <= $(AccDate $RunDate) GROUP BY YYPP, SapPeriod ORDER BY MAX(SnapshotDate) DESC"
-if ($snapRow.Rows.Count -eq 0) { $ac.Close(); throw 'VA_Hist_Usage is empty - run Snapshot-History.ps1 -Apply first.' }
-$yypp = Txt $snapRow.Rows[0].xP; $sap = Txt $snapRow.Rows[0].xS; $snapD = ([datetime]$snapRow.Rows[0].xD).Date
+# ---------------- data store: read ----------------
+$store = Open-Store $DataPath
+$hist = $store.Tables['VA_Hist_Usage']
+$last = $null; foreach ($r in $hist) { if ($r.SnapshotDate.Date -le $RunDate -and ($null -eq $last -or $r.SnapshotDate -gt $last.SnapshotDate)) { $last = $r } }
+if ($null -eq $last) { throw 'VA_Hist_Usage is empty - run Snapshot-History.ps1 -Apply first.' }
+$yypp = $last.YYPP; $sap = $last.SapPeriod; $snapD = $last.SnapshotDate.Date
 $dim = Get-DaysInPeriod $sap; $daysCov = Get-DaysCovered $sap $snapD; $factor = $dim / $daysCov
 Write-Host "Period $sap ($yypp), snapshot $(DStr $snapD), days covered $daysCov of $dim"
-$byType = Query $ac "SELECT VarianceType AS xT, SUM(UsageUSD) AS xU, COUNT(*) AS xN FROM VA_Hist_Usage WHERE YYPP='$yypp' AND SnapshotDate=$(AccDate $snapD) GROUP BY VarianceType"
-$byEq = Query $ac "SELECT u.CCTR AS xC, e.Equipment AS xE, SUM(u.UsageUSD) AS xU, SUM(IIF(u.VarianceType='Not issued', u.UsageUSD, 0)) AS xNI FROM VA_Hist_Usage AS u LEFT JOIN VA_Equipment AS e ON u.CCTR = e.CCTR WHERE u.YYPP='$yypp' AND u.SnapshotDate=$(AccDate $snapD) GROUP BY u.CCTR, e.Equipment"
-$eqName = @{}; $eqList = @(); foreach ($r in (Query $ac 'SELECT CCTR, Equipment, InList FROM VA_Equipment ORDER BY SortOrder, CCTR').Rows) { $eqName[(Txt $r.CCTR)] = Txt $r.Equipment; if ($r.InList -eq $true) { $eqList += (Txt $r.CCTR) } }
+$cur = @($hist | Where-Object { $_.YYPP -eq $yypp -and $_.SnapshotDate.Date -eq $snapD })
+$byType = @($cur | Group-Object VarianceType | ForEach-Object { [pscustomobject]@{ xT = $_.Name; xU = ($_.Group | Measure-Object UsageUSD -Sum).Sum; xN = $_.Count } })
+$eqName = @{}; $eqList = @(); foreach ($r in @($store.Tables['VA_Equipment'] | Sort-Object SortOrder, CCTR)) { $eqName[$r.CCTR] = $r.Equipment; if ($r.InList -eq $true) { $eqList += $r.CCTR } }
+$byEq = @($cur | Group-Object CCTR | ForEach-Object { [pscustomobject]@{ xC = $_.Name; xE = $eqName[$_.Name]; xU = ($_.Group | Measure-Object UsageUSD -Sum).Sum; xNI = (@($_.Group | Where-Object VarianceType -eq 'Not issued') | Measure-Object UsageUSD -Sum).Sum } })
 
 $issues = @(); $seenNow = @{}; $seenPrev = @{}; $prevRun = $null; $lastRun = $null
-if (Has-Table $ac 'VA_Issue_State') {
-    foreach ($r in (Query $ac 'SELECT * FROM VA_Issue_State').Rows) {
-        $issues += [pscustomobject]@{ Key = Txt $r.IssueKey; ID = Txt $r.IssueID; Mat = Txt $r.Material; Status = Txt $r.Status; Owner = Txt $r.Owner
-            FD = $(if ($r.FirstDetected -is [DBNull]) { $null } else { ([datetime]$r.FirstDetected).Date }); Ack = $(if ($r.ReviewedOn -is [DBNull]) { $null } else { ([datetime]$r.ReviewedOn).Date })
-            Dec = $(if ($r.DecisionOn -is [DBNull]) { $null } else { ([datetime]$r.DecisionOn).Date }); Res = $(if ($r.ResolvedOn -is [DBNull]) { $null } else { ([datetime]$r.ResolvedOn).Date }); Exp = Num $r.ExposureUSD; Tier = Num $r.Tier }
-    }
-    $runs = Query $ac "SELECT DISTINCT RunDate AS xR FROM VA_Issue_Events WHERE EventType='seen' AND RunDate <= $(AccDate $RunDate) ORDER BY RunDate DESC"
-    if ($runs.Rows.Count -ge 1) { $lastRun = ([datetime]$runs.Rows[0].xR).Date }
-    if ($runs.Rows.Count -ge 2) { $prevRun = ([datetime]$runs.Rows[1].xR).Date }
-    foreach ($pair in @(@($lastRun, $seenNow), @($prevRun, $seenPrev))) {
-        if (-not $pair[0]) { continue }
-        foreach ($r in (Query $ac "SELECT IssueKey AS xK, ExposureUSD AS xU FROM VA_Issue_Events WHERE EventType='seen' AND RunDate=$(AccDate $pair[0])").Rows) { $pair[1][(Txt $r.xK)] = Num $r.xU }
-    }
+foreach ($r in $store.Tables['VA_Issue_State']) {
+    $issues += [pscustomobject]@{ Key = $r.IssueKey; ID = $r.IssueID; Mat = $r.Material; Status = Txt $r.Status; Owner = Txt $r.Owner
+        FD = (DD $r.FirstDetected); Ack = (DD $r.ReviewedOn); Dec = (DD $r.DecisionOn); Res = (DD $r.ResolvedOn); Exp = Num $r.ExposureUSD; Tier = Num $r.Tier }
 }
-$alerts = @(); foreach ($r in (Query $ac "SELECT * FROM VA_Alerts WHERE AlertGenerated <= $(AccDate $RunDate)").Rows) {
-    $alerts += [pscustomobject]@{ ID = Txt $r.AlertID; Tier = Num $r.Tier; AG = ([datetime]$r.AlertGenerated).Date; IO = $(if ($r.InterventionOn -is [DBNull]) { $null } else { ([datetime]$r.InterventionOn).Date })
-        RR = Txt $r.ReviewResult; PB = Txt $r.PlaybookInvoked; Basis = Txt $r.TierBasis }
+$seenEv = @($store.Tables['VA_Issue_Events'] | Where-Object { $_.EventType -eq 'seen' -and $_.RunDate.Date -le $RunDate })
+$runs = @($seenEv | ForEach-Object { $_.RunDate.Date } | Sort-Object -Unique -Descending)
+if ($runs.Count -ge 1) { $lastRun = $runs[0] }
+if ($runs.Count -ge 2) { $prevRun = $runs[1] }
+foreach ($e in $seenEv) { if ($lastRun -and $e.RunDate.Date -eq $lastRun) { $seenNow[$e.IssueKey] = Num $e.ExposureUSD }; if ($prevRun -and $e.RunDate.Date -eq $prevRun) { $seenPrev[$e.IssueKey] = Num $e.ExposureUSD } }
+$alerts = @(); foreach ($r in $store.Tables['VA_Alerts']) {
+    if ($null -eq $r.AlertGenerated -or $r.AlertGenerated.Date -gt $RunDate) { continue }
+    $alerts += [pscustomobject]@{ ID = $r.AlertID; Tier = Num $r.Tier; AG = $r.AlertGenerated.Date; IO = (DD $r.InterventionOn); RR = Txt $r.ReviewResult; PB = Txt $r.PlaybookInvoked; Basis = Txt $r.TierBasis }
 }
-$widenN = [int](Query $ac "SELECT COUNT(*) FROM VA_Threshold_Log WHERE RunDate > $(AccDate $RunDate.AddDays(-30)) AND RunDate <= $(AccDate $RunDate)").Rows[0][0]
-$mh = Get-MachineHours $ac
-$ucRows = Query $ac "SELECT Material AS xM, MaterialDesc AS xD, KgProduced AS xK, KgWithTarget AS xKT, ActMaterialUSD AS xAM, ActConversionUSD AS xAC, TgtMaterialUSD AS xTM, TgtConversionUSD AS xTC FROM VA_Hist_UnitCost WHERE YYPP='$yypp'"
-
+$widenN = @($store.Tables['VA_Threshold_Log'] | Where-Object { $_.RunDate -gt $RunDate.AddDays(-30) -and $_.RunDate.Date -le $RunDate }).Count
+$mh = Get-MachineHours $store.Tables['POSumm_Order_Detail']
+$ucRows = @($store.Tables['VA_Hist_UnitCost'] | Where-Object { $_.YYPP -eq $yypp } | ForEach-Object { [pscustomobject]@{ xM = $_.Material; xD = $_.MaterialDesc; xK = $_.KgProduced; xKT = $_.KgWithTarget; xAM = $_.ActMaterialUSD; xAC = $_.ActConversionUSD; xTM = $_.TgtMaterialUSD; xTC = $_.TgtConversionUSD } })
 # ---------------- metrics ----------------
-$TypeTot = @{}; foreach ($r in $byType.Rows) { $TypeTot[(Txt $r.xT)] = Num $r.xU }
+$TypeTot = @{}; foreach ($r in $byType) { $TypeTot[(Txt $r.xT)] = Num $r.xU }
 function TU($k) { if ($TypeTot.ContainsKey($k)) { return $TypeTot[$k] }; return 0.0 }
 $uUsage = TU 'Usage'; $uNI = TU 'Not issued'; $uSub = TU 'Substitution / unplanned'; $uNP = TU 'No plan - target by BOM'
 $absAll = [math]::Abs($uUsage) + [math]::Abs($uNI) + [math]::Abs($uSub) + [math]::Abs($uNP)
@@ -109,13 +105,13 @@ $plantHD = if ($lastP) { $plantH / (Days-Of $lastP) } else { $null }
 $plantEff = if ($plantH) { $plantT / $plantH } else { $null }
 $under = @($cap | Where-Object { $_.Flag -eq 'UNDER-LOAD' }).Count
 # unit cost
-$uc = @($ucRows.Rows | Where-Object { (Num $_.xK) -gt 0 } | ForEach-Object {
+$uc = @($ucRows | Where-Object { (Num $_.xK) -gt 0 } | ForEach-Object {
         $a = ((Num $_.xAM) + (Num $_.xAC)) / (Num $_.xK); $t = if ((Num $_.xKT) -gt 0) { ((Num $_.xTM) + (Num $_.xTC)) / (Num $_.xKT) } else { $null }
         [pscustomobject]@{ M = Txt $_.xM; D = Txt $_.xD; Kg = Num $_.xK; A = $a; T = $t; V = $(if ($null -ne $t) { $a - $t } else { $null }); VUSD = $(if ($null -ne $t) { ($a - $t) * (Num $_.xK) } else { 0.0 }) } })
 $ucVar = ($uc | Measure-Object VUSD -Sum).Sum
 Write-Host ("Usage PTD {0:N0}; master-data share {1}; month-end estimate {2:N0}; open {3}; AAR {4} ({5} of {6} mature) - {7}; plant hrs/day {8:N1}, efficiency {9}" -f ($uUsage + $uNI + $uSub + $uNP), $(if ($null -ne $mdShare) { $mdShare.ToString('P0') } else { 'n/a' }), $fcTotal, $open.Count, $(if ($null -ne $aar) { $aar.ToString('P0') } else { 'n/a' }), $acted.Count, $mature.Count, $zone, $plantHD, $(if ($null -ne $plantEff) { $plantEff.ToString('P0') } else { 'n/a' }))
 
-# ---------------- Access: KPI history ----------------
+# ---------------- KPI history (data workbook) ----------------
 $kpi = [ordered]@{
     'Usage F/(U) PTD total' = ($uUsage + $uNI + $uSub + $uNP); 'Usage PTD' = $uUsage; 'Not issued PTD' = $uNI; 'Substitution PTD' = $uSub; 'No plan PTD' = $uNP
     'Master-data share of |variance|' = $mdShare; 'Month-end estimate total' = $fcTotal; 'Days covered' = $daysCov
@@ -123,16 +119,13 @@ $kpi = [ordered]@{
     'Median ack latency d' = $medAck; 'Median decision latency d' = $medDec; 'Median DT business days' = $medDT; 'AAR' = $aar; 'AAR mature alerts' = $mature.Count
     'False-positive rate' = $fpRate; 'Thresholds widened 30d' = $widenN; 'Plant machine hrs per day' = $plantHD; 'Plant efficiency std/actual' = $plantEff; 'Equipment under-loaded' = $under
     'Unit cost variance USD' = $ucVar }
-$tx = $ac.BeginTransaction()
-try {
-    $d = New-Cmd $ac 'DELETE FROM VA_KPI_History WHERE SnapshotDate = ? AND YYPP = ?' @($TD, $TW) $tx; [void](Invoke-Cmd $d @($snapD, $yypp))
-    $i = New-Cmd $ac 'INSERT INTO VA_KPI_History (SnapshotDate, YYPP, Metric, MetricValue, LoggedAt) VALUES (?,?,?,?,?)' @($TD, $TW, $TW, $TF, $TD) $tx
-    foreach ($k in $kpi.Keys) { [void](Invoke-Cmd $i @($snapD, $yypp, $k, $(if ($null -eq $kpi[$k]) { $null } else { [double]$kpi[$k] }), (Get-Date))) }
-    $tx.Commit()
-} catch { $tx.Rollback(); $ac.Close(); throw }
-$hist = Query $ac 'SELECT SnapshotDate AS xD, YYPP AS xP, Metric AS xM, MetricValue AS xV FROM VA_KPI_History ORDER BY SnapshotDate'
-$ac.Close()
-
+$keep = New-Object System.Collections.Generic.List[object]
+foreach ($r in $store.Tables['VA_KPI_History']) { if (-not ($r.SnapshotDate.Date -eq $snapD -and $r.YYPP -eq $yypp)) { $keep.Add($r) } }   # rerun for the same snapshot replaces it
+$now = Get-Date
+foreach ($k in $kpi.Keys) { $keep.Add((New-StoreRow 'VA_KPI_History' @{ SnapshotDate = $snapD; YYPP = $yypp; Metric = $k; MetricValue = $(if ($null -eq $kpi[$k]) { $null } else { [double]$kpi[$k] }); LoggedAt = $now })) }
+Set-Table $store 'VA_KPI_History' $keep
+Save-Store $store
+$hist = @($store.Tables['VA_KPI_History'] | Sort-Object SnapshotDate | ForEach-Object { [pscustomobject]@{ xD = $_.SnapshotDate; xP = $_.YYPP; xM = $_.Metric; xV = $_.MetricValue } })
 # ---------------- workbook ----------------
 Backup-Workbook $WorkbookPath $KeepBackups
 $xl = New-HiddenExcel; $wb = $null
@@ -181,7 +174,7 @@ try {
     $script:row++
     Put-Row @('By equipment: estimate = (period-to-date excl. Not issued) x factor + Not issued (not extrapolated)') 'note'
     Put-Row @('CCTR', 'Equipment', 'Period-to-date USD', 'Month-end estimate USD') 'hdr'; $r1 = $script:row
-    foreach ($r in @($byEq.Rows | Sort-Object { -[math]::Abs((Num $_.xU)) })) { $uu = Num $r.xU; $nn = Num $r.xNI; Put-Row @((Txt $r.xC), (Txt $r.xE), [math]::Round($uu, 0), [math]::Round(($uu - $nn) * $factor + $nn, 0)) }
+    foreach ($r in @($byEq | Sort-Object { -[math]::Abs((Num $_.xU)) })) { $uu = Num $r.xU; $nn = Num $r.xNI; Put-Row @((Txt $r.xC), (Txt $r.xE), [math]::Round($uu, 0), [math]::Round(($uu - $nn) * $factor + $nn, 0)) }
     Fmt-Col 3 $r1 ($script:row - 1) $usd; Fmt-Col 4 $r1 ($script:row - 1) $usd
     $script:row++
 
@@ -234,11 +227,11 @@ try {
     Fmt-Col 3 $r1 ($script:row - 1) '#,##0'; foreach ($cc in 4, 5, 6) { Fmt-Col $cc $r1 ($script:row - 1) '0.0000;[Red]-0.0000' }; Fmt-Col 7 $r1 ($script:row - 1) $usd
     $script:row++
 
-    Put-Row @('7. KPI history (Access VA_KPI_History, one row per snapshot)') 'title'
+    Put-Row @('7. KPI history (data workbook VA_KPI_History, one row per snapshot)') 'title'
     $metrics = @($kpi.Keys)
     Put-Row (@('Snapshot', 'Period') + $metrics) 'hdr'; $r1 = $script:row
     $byDate = [ordered]@{}
-    foreach ($h in $hist.Rows) { $k = (DStr ([datetime]$h.xD)) + '|' + (Txt $h.xP); if (-not $byDate.Contains($k)) { $byDate[$k] = @{} }; $byDate[$k][(Txt $h.xM)] = $(if ($h.xV -is [DBNull]) { $null } else { [double]$h.xV }) }
+    foreach ($h in $hist) { $k = (DStr ([datetime]$h.xD)) + '|' + (Txt $h.xP); if (-not $byDate.Contains($k)) { $byDate[$k] = @{} }; $byDate[$k][(Txt $h.xM)] = $(if ($null -eq $h.xV) { $null } else { [double]$h.xV }) }
     foreach ($k in $byDate.Keys) {
         $p = $k -split '\|'; $vals = @([datetime]::ParseExact($p[0], 'yyyy-MM-dd', $script:Inv), $p[1])
         foreach ($m in $metrics) { $vals += , $(if ($byDate[$k].ContainsKey($m)) { $byDate[$k][$m] } else { $null }) }

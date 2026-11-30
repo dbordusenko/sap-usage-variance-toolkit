@@ -1,8 +1,8 @@
-<#
+﻿<#
 .SYNOPSIS
   Shared helpers for all scripts (dot-source: . "$PSScriptRoot\Common.ps1").
-  Settings, paths, conversions, fiscal periods, ACE/Access access, Excel COM helpers, Access DDL and the
-  machine-hour rule. Keep site-specific values in config\settings.json, never in the scripts.
+  Settings, paths, conversions, fiscal periods, the Excel data store (history / issue log / KPI history), Excel COM
+  helpers and the machine-hour rule. Only Excel is needed - no Access, no ACE / OLEDB provider. Keep site-specific values in config\settings.json, never in the scripts.
 
   COM / Excel lessons kept here on purpose:
   - Clear AutoFilter before filling formulas: Excel writes only to visible rows when a filter is active.
@@ -31,11 +31,6 @@ function Get-RootPath([string]$rel) { if ([IO.Path]::IsPathRooted($rel)) { retur
 function Resolve-WorkbookPath([string]$path) {
     if (-not $path) { $path = Get-RootPath (Get-Settings).paths.workbook }
     if (-not (Test-Path $path)) { throw "Workbook not found: $path (copy template\Variance Template.xlsx to it, or pass -WorkbookPath)." }
-    return (Resolve-Path $path).Path
-}
-function Resolve-DatabasePath([string]$path) {
-    if (-not $path) { $path = Get-RootPath (Get-Settings).paths.database }
-    if (-not (Test-Path $path)) { throw "Access database not found: $path (run scripts\New-Database.ps1 first, or pass -AccessPath)." }
     return (Resolve-Path $path).Path
 }
 function Assert-NotLocked([string]$wbPath) {
@@ -107,96 +102,195 @@ function Get-DaysCovered([string]$sap, [datetime]$snapshot) {
     return [math]::Max(1, [math]::Min($dim, ($snapshot.Date - $s).Days))
 }
 
-# ---------------- ACE / Access ----------------
-function Open-Conn([string]$cs) {
-    $c = New-Object System.Data.OleDb.OleDbConnection $cs
-    try { $c.Open() } catch {
-        if ($_.Exception.Message -match 'not registered') {
-            throw ("ACE OLEDB provider not registered for this PowerShell ($([IntPtr]::Size * 8)-bit). With 32-bit Office run " +
-                   "C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe, or install the Microsoft Access Database Engine of the same bitness.")
-        }
-        throw
+# ---------------- data store (Excel workbook, one sheet per table) ----------------
+# The history, issue log, alerts and KPI history live in an ordinary Excel workbook (settings.paths.data), one sheet per
+# table, headers in row 1. Scripts read it into memory (Open-Store), change tables in memory and write it back
+# (Save-Store). Save is atomic: the workbook is saved to a temporary file that then replaces the original, so a failed
+# run never leaves a half-written store. Column types: T text, N number, D date/time, I integer, B yes/no.
+function Get-StoreSchema {
+    $s = [ordered]@{}
+    $s.POSumm_Material = @('Plant:T', 'Material:T', 'Material Desc:T', 'Cost Element:T', 'Cost Element Desc:T', 'LIFO Pool - Material:T', 'LIFO Pool-Material Desc:T', 'Cost Center:T', 'Cost Center Desc:T', 'Activity Type:T', 'Activity Type Desc:T', 'Component:T', 'Component Desc:T', 'LIFO Pool - Component:T', 'LIFO Pool-Component Desc:T', 'Actual Quantity:N', 'Actual Quantity KG:N', 'Actual Quantity DWQ:N', 'Actual Quantity DWT:N', 'Actual Time:N', 'Actual Amount:N', 'Actual CPU:N', 'Target Quantity:N', 'Target Quantity KG:N', 'Target Amount:N', 'Target CPU:N', 'Period:T')
+    $s.POSumm_Order_Detail = @('Plant:T', 'Material:T', 'Material Desc:T', 'Cost Element:T', 'Cost Element Desc:T', 'LIFO Pool - Material:T', 'LIFO Pool-Material Desc:T', 'Activity Type:T', 'Activity Type Desc:T', 'Cost Center:T', 'Cost Center Desc:T', 'Family:T', 'Family Desc:T', 'Order:T', 'Component:T', 'Component Desc:T', 'LIFO Pool - Component:T', 'LIFO Pool-Component Desc:T', 'Actual Quantity:N', 'Actual Quantity KG:N', 'Actual Time:N', 'Actual Amount:N', 'Act CPU per 100:N', 'Target Quantity:N', 'Target Quantity KG:N', 'Target Amount:N', 'Target CPU per 100:N', 'Quantity Variance:N', 'Quantity Variance KG:N', 'Quantity Variance Value:N', 'Price Variance Value:N', 'Price Variance CPU per 100:N', 'Total Variance:N', 'Plan Quantity:N', 'Plan Time:N', 'Plan Amount:N', 'Period:T')
+    $s.VA_Equipment = @('CCTR:T', 'Equipment:T', 'InList:B', 'SortOrder:I')
+    $s.VA_Hist_Usage = @('SnapshotDate:D', 'WeekStart:D', 'PeriodWeek:I', 'SapPeriod:T', 'YYPP:T', 'CCTR:T', 'ProductFamily:T', 'Material:T', 'MaterialDesc:T', 'OrderNo:T', 'Component:T', 'ComponentDesc:T', 'VarianceType:T', 'ActQty:N', 'TgtQty:N', 'TargetCPU:N', 'UsageQty:N', 'UsageUSD:N', 'Flag:T')
+    $s.VA_Hist_Conversion = @('SnapshotDate:D', 'WeekStart:D', 'PeriodWeek:I', 'SapPeriod:T', 'YYPP:T', 'CCTR:T', 'ActivityType:T', 'ActivityDesc:T', 'Orders:I', 'ActualTime:N', 'ActualUSD:N', 'TargetUSD:N', 'VarUSD:N')
+    $s.VA_Hist_CCTR_Spend = @('SnapshotDate:D', 'WeekStart:D', 'YYPP:T', 'Plant:T', 'CCTR:T', 'Description:T', 'ActAbs:N', 'PlanAbs:N', 'FcstAbs:N', 'VsPlan:N', 'VsFcst:N')
+    $s.VA_Hist_UnitCost = @('SnapshotDate:D', 'YYPP:T', 'Material:T', 'MaterialDesc:T', 'KgProduced:N', 'KgWithTarget:N', 'ActMaterialUSD:N', 'ActConversionUSD:N', 'TgtMaterialUSD:N', 'TgtConversionUSD:N')
+    $s.VA_Issue_State = @('IssueKey:T', 'IssueID:T', 'Material:T', 'Period:T', 'Status:T', 'FirstDetected:D', 'ReviewedOn:D', 'DecisionOn:D', 'Decision:T', 'DueDate:D', 'ResolvedOn:D', 'ReopenedOn:D', 'Owner:T', 'RootCause:T', 'ExposureUSD:N', 'Tier:I', 'TierBasis:T', 'AlertGenerated:D', 'RoutedTo:T', 'RoutedOn:D', 'InterventionOn:D', 'Intervention:T', 'ReviewResult:T', 'Reviewer:T', 'ReviewDate:D', 'Playbook:T', 'PlaybookInvoked:T', 'LastRun:D')
+    $s.VA_Issue_Events = @('EventID:I', 'LoggedAt:D', 'RunDate:D', 'EventDate:D', 'IssueID:T', 'IssueKey:T', 'Material:T', 'Period:T', 'EventType:T', 'Field:T', 'OldValue:T', 'NewValue:T', 'ExposureUSD:N', 'Actor:T', 'Source:T')
+    $s.VA_Alerts = @('AlertID:T', 'IssueID:T', 'IssueKey:T', 'Material:T', 'Period:T', 'AlertNo:I', 'Tier:I', 'TierBasis:T', 'ExposureAtAlert:N', 'SourceAsOf:D', 'AlertGenerated:D', 'RoutedTo:T', 'RoutedOn:D', 'Playbook:T', 'PlaybookInvoked:T', 'ReviewedOn:D', 'InterventionOn:D', 'Intervention:T', 'ReviewResult:T', 'Reviewer:T', 'ReviewDate:D', 'ClosedOn:D', 'LastTier:I', 'LastExposure:N', 'LastRun:D')
+    $s.VA_Threshold_Log = @('LogID:I', 'RunDate:D', 'Material:T', 'Tier2Alerts30d:I', 'WidenSigma:N', 'WidenPct:N', 'LogNote:T')
+    $s.VA_KPI_History = @('SnapshotDate:D', 'YYPP:T', 'Metric:T', 'MetricValue:N', 'LoggedAt:D')
+    return $s
+}
+function Get-StoreColumns([string]$table) { return @((Get-StoreSchema)[$table] | ForEach-Object { ($_ -split ':')[0] }) }
+function Resolve-DataPath([string]$path) {
+    if (-not $path) { $path = Get-RootPath (Get-Settings).paths.data }
+    if (-not (Test-Path $path)) { throw "Data workbook not found: $path (run scripts\New-DataStore.ps1 first, or pass -DataPath)." }
+    return (Resolve-Path $path).Path
+}
+function ConvertFrom-Cell($v, [string]$type) {
+    if ($null -eq $v) { return $null }
+    if ($v -is [string] -and $v.Trim() -eq '') { return $null }
+    switch ($type) {
+        'T' { if ($v -is [double] -and [math]::Floor($v) -eq $v -and [math]::Abs($v) -lt 1e15) { return ([long]$v).ToString() }; return ([string]$v).Trim() }
+        'N' { return (Num $v) }
+        'I' { return [int][math]::Round((Num $v)) }
+        'D' { if ($v -is [double]) { return [datetime]::FromOADate($v) }; if ($v -is [datetime]) { return $v }; return (To-Date $v) }
+        'B' { if ($v -is [bool]) { return $v }; return ([string]$v -match '^(1|true|yes|-1)$') }
     }
-    return $c
+    return $v
 }
-function Get-AceProvider {
-    foreach ($p in 'Microsoft.ACE.OLEDB.16.0', 'Microsoft.ACE.OLEDB.12.0') {
-        try { $c = New-Object System.Data.OleDb.OleDbConnection "Provider=$p;Data Source=$env:TEMP\__probe_does_not_exist.accdb"; $c.Open() } catch {
-            if ($_.Exception.Message -notmatch 'not registered') { return $p }
+function New-StoreRow([string]$table, [hashtable]$values) {
+    $o = [ordered]@{}
+    foreach ($c in (Get-StoreColumns $table)) { $o[$c] = $(if ($values.ContainsKey($c)) { $values[$c] } else { $null }) }
+    return [pscustomobject]$o
+}
+# Reads every table of the store into memory: returns @{ Path; Tables = @{ name = List[pscustomobject] }; Dirty = @{} }
+function Open-Store([string]$path) {
+    $path = Resolve-DataPath $path
+    Assert-NotLocked $path
+    $schema = Get-StoreSchema
+    $store = [pscustomobject]@{ Path = $path; Tables = @{}; Dirty = @{}; Stamp = (Get-Item -LiteralPath $path).LastWriteTimeUtc }
+    $xl = New-HiddenExcel; $wb = $null
+    try {
+        $wb = $xl.Workbooks.Open($path, 0, $true)
+        foreach ($t in $schema.Keys) {
+            $list = New-Object System.Collections.Generic.List[object]
+            $ws = $null; foreach ($s in $wb.Worksheets) { if ($s.Name -eq $t) { $ws = $s } }
+            if ($ws) {
+                $cols = @($schema[$t] | ForEach-Object { , ($_ -split ':') })
+                $last = $ws.Cells.Item($ws.Rows.Count, 1).End(-4162).Row
+                if ($last -ge 2) {
+                    $v = $ws.Range($ws.Cells.Item(1, 1), $ws.Cells.Item($last, $cols.Count)).Value2
+                    for ($c = 0; $c -lt $cols.Count; $c++) { if ((Txt $v[1, ($c + 1)]) -ne $cols[$c][0]) { throw "Data workbook sheet '$t': column $($c + 1) is '$(Txt $v[1, ($c + 1)])', expected '$($cols[$c][0])'." } }
+                    for ($r = 2; $r -le $last; $r++) {
+                        $o = [ordered]@{}
+                        for ($c = 0; $c -lt $cols.Count; $c++) { $o[$cols[$c][0]] = ConvertFrom-Cell $v[$r, ($c + 1)] $cols[$c][1] }
+                        $list.Add([pscustomobject]$o)
+                    }
+                }
+            }
+            $store.Tables[$t] = $list
         }
-    }
-    return 'Microsoft.ACE.OLEDB.12.0'
+    } finally { Close-Excel $xl $wb }
+    return $store
 }
-function Open-Access([string]$path) { return Open-Conn "Provider=$(Get-AceProvider);Data Source=$path;Persist Security Info=False" }
-function Open-ExcelData([string]$path) { return Open-Conn "Provider=$(Get-AceProvider);Data Source=$path;Extended Properties=`"Excel 12.0 Xml;HDR=NO;IMEX=1`"" }
-function Query($c, [string]$sql, $tx = $null) {
-    $cmd = $c.CreateCommand(); $cmd.CommandText = $sql; if ($tx) { $cmd.Transaction = $tx }
-    $dt = New-Object System.Data.DataTable
-    (New-Object System.Data.OleDb.OleDbDataAdapter $cmd).Fill($dt) | Out-Null
-    return , $dt
+function Get-Table($store, [string]$table) { return , $store.Tables[$table] }
+function Set-Table($store, [string]$table, $rows) {
+    $list = New-Object System.Collections.Generic.List[object]
+    # no @($rows): in PowerShell 5.1 @() on a List[object] of PSObjects throws "Argument types do not match"
+    if ($rows -is [System.Collections.IEnumerable] -and $rows -isnot [string]) { foreach ($r in $rows) { if ($null -ne $r) { $list.Add($r) } } } elseif ($null -ne $rows) { $list.Add($rows) }
+    $store.Tables[$table] = $list; $store.Dirty[$table] = $true
 }
-function Exec($c, [string]$sql, $tx = $null) { $cmd = $c.CreateCommand(); $cmd.CommandText = $sql; if ($tx) { $cmd.Transaction = $tx }; return $cmd.ExecuteNonQuery() }
-function Has-Table($c, [string]$name) { return $c.GetOleDbSchemaTable([System.Data.OleDb.OleDbSchemaGuid]::Tables, @($null, $null, $name, $null)).Rows.Count -gt 0 }
-function New-Cmd($c, [string]$sql, [object[]]$types, $tx = $null) {
-    $cmd = $c.CreateCommand(); $cmd.CommandText = $sql; if ($tx) { $cmd.Transaction = $tx }
-    foreach ($t in $types) { [void]$cmd.Parameters.Add((New-Object System.Data.OleDb.OleDbParameter("p$($cmd.Parameters.Count)", $t))) }
-    return $cmd
+function Add-Rows($store, [string]$table, $rows) {
+    if ($rows -is [System.Collections.IEnumerable] -and $rows -isnot [string]) { foreach ($r in $rows) { if ($null -ne $r) { $store.Tables[$table].Add($r) } } } elseif ($null -ne $rows) { $store.Tables[$table].Add($rows) }
+    $store.Dirty[$table] = $true
 }
-function Invoke-Cmd($cmd, [object[]]$vals) {
-    for ($k = 0; $k -lt $vals.Count; $k++) { $v = $vals[$k]; if ($null -eq $v) { $v = [DBNull]::Value }; $cmd.Parameters[$k].Value = $v }
-    return $cmd.ExecuteNonQuery()
+# Writes the changed tables back. Atomic: Save As a temporary file, then replace the original.
+function Save-Store($store) {
+    $dirty = @($store.Dirty.Keys)
+    if ($dirty.Count -eq 0) { return }
+    Assert-NotLocked $store.Path
+    # optimistic concurrency: refuse to overwrite changes another process saved after this store was read
+    if ((Get-Item -LiteralPath $store.Path).LastWriteTimeUtc -ne $store.Stamp) { throw "Data workbook $($store.Path) was changed by another process after it was read - rerun the step (nothing was written)." }
+    $schema = Get-StoreSchema
+    $tmp = Join-Path (Split-Path $store.Path) ('~tmp_' + [guid]::NewGuid().ToString('N') + '.xlsx')
+    $xl = New-HiddenExcel; $wb = $null
+    try {
+        $wb = $xl.Workbooks.Open($store.Path, 0, $false)
+        $xl.Calculation = -4135
+        foreach ($t in $dirty) {
+            $ws = Get-Sheet $wb $t
+            $cols = @($schema[$t] | ForEach-Object { , ($_ -split ':') })
+            [void]$ws.Cells.Clear()
+            for ($c = 0; $c -lt $cols.Count; $c++) {
+                $col = $ws.Columns.Item($c + 1)
+                $col.NumberFormat = switch ($cols[$c][1]) { 'T' { '@' } 'D' { 'yyyy-mm-dd hh:mm' } 'N' { 'General' } default { 'General' } }
+            }
+            $rows = $store.Tables[$t]
+            $arr = New-Object 'object[,]' ($rows.Count + 1), $cols.Count
+            for ($c = 0; $c -lt $cols.Count; $c++) { $arr[0, $c] = $cols[$c][0] }
+            for ($i = 0; $i -lt $rows.Count; $i++) {
+                $r = $rows[$i]
+                for ($c = 0; $c -lt $cols.Count; $c++) {
+                    $x = $r.($cols[$c][0]); if ($null -eq $x) { continue }
+                    switch ($cols[$c][1]) {
+                        'T' { $arr[($i + 1), $c] = [string]$x }
+                        'D' { $arr[($i + 1), $c] = ([datetime]$x).ToOADate() }
+                        'B' { $arr[($i + 1), $c] = [bool]$x }
+                        default { $arr[($i + 1), $c] = [double]$x }
+                    }
+                }
+            }
+            $ws.Range($ws.Cells.Item(1, 1), $ws.Cells.Item($rows.Count + 1, $cols.Count)).Value2 = $arr
+            $ws.Rows.Item(1).Font.Bold = $true
+        }
+        $xl.Calculation = -4105
+        try { $wb.RemovePersonalInformation = $true } catch { }
+        $wb.SaveAs($tmp, 51)
+    } finally { Close-Excel $xl $wb }
+    Move-Item -LiteralPath $tmp -Destination $store.Path -Force
+    $store.Dirty = @{}; $store.Stamp = (Get-Item -LiteralPath $store.Path).LastWriteTimeUtc
 }
-$script:TD = [System.Data.OleDb.OleDbType]::Date
-$script:TW = [System.Data.OleDb.OleDbType]::VarWChar
-$script:TF = [System.Data.OleDb.OleDbType]::Double
-$script:TI = [System.Data.OleDb.OleDbType]::Integer
-$script:TS = [System.Data.OleDb.OleDbType]::SmallInt
-$script:TB = [System.Data.OleDb.OleDbType]::Boolean
+function Backup-Store([string]$path, [int]$keep = 10) {
+    $bdir = Get-RootPath (Get-Settings).paths.backup; $null = New-Item -ItemType Directory -Force $bdir
+    $bname = [IO.Path]::GetFileNameWithoutExtension($path)
+    $dest = Join-Path $bdir ("{0} {1}.xlsx" -f $bname, (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
+    Copy-Item -LiteralPath $path $dest
+    Get-ChildItem $bdir -Filter '*.xlsx' | Where-Object { $_.BaseName -match ('^' + [regex]::Escape($bname) + ' \d{8}_\d{6}(_\d{3})?$') } | Sort-Object LastWriteTime -Descending | Select-Object -Skip $keep | Remove-Item -Force
+    return $dest
+}
+# Last snapshot date per period (YYPP) of a history table, optionally up to a date
+function Get-LastSnapshots($rows, $upTo = $null) {
+    $h = @{}
+    foreach ($r in $rows) { $d = $r.SnapshotDate; if ($null -eq $d) { continue }; if ($upTo -and $d -gt $upTo) { continue }; $p = $r.YYPP; if (-not $h.ContainsKey($p) -or $d -gt $h[$p]) { $h[$p] = $d } }
+    return $h
+}
+# Reads ranges of a workbook through Excel (read-only): @{ key = 'Sheet!A1:B2' } -> @{ key = 2-D array (1-based) };
+# a range 'Sheet!A5:*' means from A5 to the last used row / column of the sheet.
+function Read-Ranges([string]$path, [hashtable]$ranges) {
+    $res = @{}
+    $xl = New-HiddenExcel; $wb = $null
+    try {
+        $wb = $xl.Workbooks.Open($path, 0, $true)
+        foreach ($k in $ranges.Keys) {
+            $sp = $ranges[$k].Split('!'); $sn = $sp[0].Trim("'"); $ws = if ($sn -match '^#(\d+)$') { $wb.Worksheets.Item([int]$Matches[1]) } else { $wb.Worksheets.Item($sn) }   # '#1' = first sheet
+            $addr = $sp[1]
+            if ($addr -match '^([A-Z]+)(\d+):\*$') {
+                $u = $ws.UsedRange; $lr = $u.Row + $u.Rows.Count - 1; $lc = $u.Column + $u.Columns.Count - 1
+                $rg = $ws.Range($ws.Range($Matches[1] + $Matches[2]), $ws.Cells.Item([math]::Max($lr, [int]$Matches[2]), $lc))
+            } else { $rg = $ws.Range($addr) }
+            $v = $rg.Value2
+            if ($v -isnot [Array]) { $a = [Array]::CreateInstance([object], [int[]]@(1, 1), [int[]]@(1, 1)); $a.SetValue($v, 1, 1); $v = $a }
+            $res[$k] = $v
+        }
+    } finally { Close-Excel $xl $wb }
+    return $res
+}
 
-# All Access tables (created by New-Database.ps1; scripts also create a missing table on first use).
-function Get-TableDdl {
-    $t = [ordered]@{}
-    $t.POSumm_Material = 'CREATE TABLE POSumm_Material ([Plant] TEXT(10), [Material] TEXT(20), [Material Desc] TEXT(120), [Cost Element] TEXT(20), [Cost Element Desc] TEXT(80), [LIFO Pool - Material] TEXT(20), [LIFO Pool-Material Desc] TEXT(80), [Cost Center] TEXT(20), [Cost Center Desc] TEXT(80), [Activity Type] TEXT(20), [Activity Type Desc] TEXT(80), [Component] TEXT(20), [Component Desc] TEXT(120), [LIFO Pool - Component] TEXT(20), [LIFO Pool-Component Desc] TEXT(80), [Actual Quantity] DOUBLE, [Actual Quantity KG] DOUBLE, [Actual Quantity DWQ] DOUBLE, [Actual Quantity DWT] DOUBLE, [Actual Time] DOUBLE, [Actual Amount] DOUBLE, [Actual CPU] DOUBLE, [Target Quantity] DOUBLE, [Target Quantity KG] DOUBLE, [Target Amount] DOUBLE, [Target CPU] DOUBLE, [Period] TEXT(4))'
-    $t.POSumm_Order_Detail = 'CREATE TABLE POSumm_Order_Detail ([Plant] TEXT(10), [Material] TEXT(20), [Material Desc] TEXT(120), [Cost Element] TEXT(20), [Cost Element Desc] TEXT(80), [LIFO Pool - Material] TEXT(20), [LIFO Pool-Material Desc] TEXT(80), [Activity Type] TEXT(20), [Activity Type Desc] TEXT(80), [Cost Center] TEXT(20), [Cost Center Desc] TEXT(80), [Family] TEXT(20), [Family Desc] TEXT(80), [Order] TEXT(20), [Component] TEXT(20), [Component Desc] TEXT(120), [LIFO Pool - Component] TEXT(20), [LIFO Pool-Component Desc] TEXT(80), [Actual Quantity] DOUBLE, [Actual Quantity KG] DOUBLE, [Actual Time] DOUBLE, [Actual Amount] DOUBLE, [Act CPU per 100] DOUBLE, [Target Quantity] DOUBLE, [Target Quantity KG] DOUBLE, [Target Amount] DOUBLE, [Target CPU per 100] DOUBLE, [Quantity Variance] DOUBLE, [Quantity Variance KG] DOUBLE, [Quantity Variance Value] DOUBLE, [Price Variance Value] DOUBLE, [Price Variance CPU per 100] DOUBLE, [Total Variance] DOUBLE, [Plan Quantity] DOUBLE, [Plan Time] DOUBLE, [Plan Amount] DOUBLE, [Period] TEXT(4))'
-    $t.VA_Equipment = 'CREATE TABLE VA_Equipment (CCTR TEXT(10) CONSTRAINT pk_VA_Equipment PRIMARY KEY, Equipment TEXT(80), InList YESNO, SortOrder SHORT)'
-    $t.VA_Hist_Usage = 'CREATE TABLE VA_Hist_Usage (SnapshotDate DATETIME, WeekStart DATETIME, PeriodWeek SHORT, SapPeriod TEXT(7), YYPP TEXT(4), CCTR TEXT(10), ProductFamily TEXT(20), Material TEXT(20), MaterialDesc TEXT(120), OrderNo TEXT(20), Component TEXT(20), ComponentDesc TEXT(120), VarianceType TEXT(40), ActQty DOUBLE, TgtQty DOUBLE, TargetCPU DOUBLE, UsageQty DOUBLE, UsageUSD DOUBLE, Flag TEXT(20))'
-    $t.VA_Hist_Conversion = 'CREATE TABLE VA_Hist_Conversion (SnapshotDate DATETIME, WeekStart DATETIME, PeriodWeek SHORT, SapPeriod TEXT(7), YYPP TEXT(4), CCTR TEXT(10), ActivityType TEXT(20), ActivityDesc TEXT(80), Orders LONG, ActualTime DOUBLE, ActualUSD DOUBLE, TargetUSD DOUBLE, VarUSD DOUBLE)'
-    $t.VA_Hist_CCTR_Spend = 'CREATE TABLE VA_Hist_CCTR_Spend (SnapshotDate DATETIME, WeekStart DATETIME, YYPP TEXT(4), Plant TEXT(10), CCTR TEXT(10), Description TEXT(80), ActAbs DOUBLE, PlanAbs DOUBLE, FcstAbs DOUBLE, VsPlan DOUBLE, VsFcst DOUBLE)'
-    $t.VA_Hist_UnitCost = 'CREATE TABLE VA_Hist_UnitCost (SnapshotDate DATETIME, YYPP TEXT(4), Material TEXT(20), MaterialDesc TEXT(120), KgProduced DOUBLE, KgWithTarget DOUBLE, ActMaterialUSD DOUBLE, ActConversionUSD DOUBLE, TgtMaterialUSD DOUBLE, TgtConversionUSD DOUBLE)'
-    $t.VA_Issue_State = 'CREATE TABLE VA_Issue_State (IssueKey TEXT(40) CONSTRAINT pk_VA_Issue_State PRIMARY KEY, IssueID TEXT(40), Material TEXT(20), Period TEXT(10), Status TEXT(20), FirstDetected DATETIME, ReviewedOn DATETIME, DecisionOn DATETIME, Decision TEXT(255), DueDate DATETIME, ResolvedOn DATETIME, ReopenedOn DATETIME, Owner TEXT(40), RootCause TEXT(255), ExposureUSD DOUBLE, Tier SHORT, TierBasis TEXT(20), AlertGenerated DATETIME, RoutedTo TEXT(40), RoutedOn DATETIME, InterventionOn DATETIME, Intervention TEXT(255), ReviewResult TEXT(20), Reviewer TEXT(60), ReviewDate DATETIME, Playbook TEXT(20), PlaybookInvoked TEXT(3), LastRun DATETIME)'
-    $t.VA_Issue_Events = 'CREATE TABLE VA_Issue_Events (EventID COUNTER CONSTRAINT pk_VA_Issue_Events PRIMARY KEY, LoggedAt DATETIME, RunDate DATETIME, EventDate DATETIME, IssueID TEXT(40), IssueKey TEXT(40), Material TEXT(20), Period TEXT(10), EventType TEXT(20), Field TEXT(30), OldValue TEXT(255), NewValue TEXT(255), ExposureUSD DOUBLE, Actor TEXT(10), Source TEXT(10))'
-    $t.VA_Alerts = 'CREATE TABLE VA_Alerts (AlertID TEXT(60) CONSTRAINT pk_VA_Alerts PRIMARY KEY, IssueID TEXT(40), IssueKey TEXT(40), Material TEXT(20), Period TEXT(10), AlertNo SHORT, Tier SHORT, TierBasis TEXT(20), ExposureAtAlert DOUBLE, SourceAsOf DATETIME, AlertGenerated DATETIME, RoutedTo TEXT(40), RoutedOn DATETIME, Playbook TEXT(20), PlaybookInvoked TEXT(3), ReviewedOn DATETIME, InterventionOn DATETIME, Intervention TEXT(255), ReviewResult TEXT(20), Reviewer TEXT(60), ReviewDate DATETIME, ClosedOn DATETIME, LastTier SHORT, LastExposure DOUBLE, LastRun DATETIME)'
-    $t.VA_Threshold_Log = 'CREATE TABLE VA_Threshold_Log (LogID COUNTER CONSTRAINT pk_VA_Threshold_Log PRIMARY KEY, RunDate DATETIME, Material TEXT(20), Tier2Alerts30d SHORT, WidenSigma DOUBLE, WidenPct DOUBLE, [LogNote] TEXT(255))'
-    $t.VA_KPI_History = 'CREATE TABLE VA_KPI_History (SnapshotDate DATETIME, YYPP TEXT(4), Metric TEXT(60), MetricValue DOUBLE, LoggedAt DATETIME)'
-    return $t
-}
-function Ensure-Tables($ac, [string[]]$names) {
-    $ddl = Get-TableDdl
-    foreach ($n in $names) { if (-not (Has-Table $ac $n)) { [void](Exec $ac $ddl[$n]); Write-Host "Created table $n" } }
-}
-
-# ---------------- machine hours (shared by Build-HistoryReport and Update-KPI) ----------------
+# ---------------- machine hours (shared by Build-HistoryReport, Update-KPI, Test-Template) ----------------
 # Rule A: activity settings.machineHours.singleActivity carries the hours. Rule B (per cost center x period when rule A
 # has no rows there): activities matching pairPattern (the '...U' member of a pair). Excluded activities are skipped.
-# Returns hashtables keyed 'cctr|yypp'.
-function Get-MachineHours($ac) {
+# Input: the POSumm_Order_Detail rows of the store. Returns hashtables keyed 'cctr|yypp'.
+function Get-MachineHours($rows) {
     $mh = (Get-Settings).machineHours
     $single = [string]$mh.singleActivity; $pair = [string]$mh.pairPattern; $excl = @($mh.exclude)
-    $ld = Query $ac "SELECT [Period] AS xP, [Cost Center] AS xCC, [Activity Type] AS xAT, [Order] AS xOrd, [Actual Quantity] AS xAQ, [Target Quantity] AS xTQ, [Plan Quantity] AS xPQ, [Actual Amount] AS xAA, [Target Amount] AS xTA FROM POSumm_Order_Detail WHERE [Activity Type] IS NOT NULL AND [Activity Type] <> '#' AND [Cost Center] IS NOT NULL AND [Cost Center] <> '#'"
+    $ld = @($rows | Where-Object { (Txt $_.'Activity Type') -notin '', '#' -and (Txt $_.'Cost Center') -notin '', '#' })
     $hasA = @{}
-    foreach ($r in $ld.Rows) { if ((Txt $r.xAT) -eq $single) { $c = Cc6 (Txt $r.xCC); if ($c) { $hasA["$c|$(Txt $r.xP)"] = $true } } }
+    foreach ($r in $ld) { if ((Txt $r.'Activity Type') -eq $single) { $c = Cc6 (Txt $r.'Cost Center'); if ($c) { $hasA["$c|$(Txt $r.Period)"] = $true } } }
     $res = @{ Hrs = @{}; Tgt = @{}; Plan = @{}; Orders = @{}; ConvA = @{}; ConvT = @{}; Rule = @{} }
     $ordSet = @{}
-    foreach ($r in $ld.Rows) {
-        $p = Txt $r.xP; $cc = Cc6 (Txt $r.xCC); if (-not $cc) { continue }
-        $at = Txt $r.xAT; $k = "$cc|$p"
+    foreach ($r in $ld) {
+        $p = Txt $r.Period; $cc = Cc6 (Txt $r.'Cost Center'); if (-not $cc) { continue }
+        $at = Txt $r.'Activity Type'; $k = "$cc|$p"
         if ($excl -contains $at) { continue }
-        $res.ConvA[$k] = (Num $res.ConvA[$k]) + (Num $r.xAA); $res.ConvT[$k] = (Num $res.ConvT[$k]) + (Num $r.xTA)
+        $res.ConvA[$k] = (Num $res.ConvA[$k]) + (Num $r.'Actual Amount'); $res.ConvT[$k] = (Num $res.ConvT[$k]) + (Num $r.'Target Amount')
         $isHrs = if ($hasA.ContainsKey($k)) { $at -eq $single } else { $at -match $pair }
         if (-not $isHrs) { continue }
         $res.Rule[$k] = if ($hasA.ContainsKey($k)) { 'A' } else { 'B' }
-        $res.Hrs[$k] = (Num $res.Hrs[$k]) + (Num $r.xAQ); $res.Tgt[$k] = (Num $res.Tgt[$k]) + (Num $r.xTQ); $res.Plan[$k] = (Num $res.Plan[$k]) + (Num $r.xPQ)
-        if ((Num $r.xAQ) -ne 0) { $ordSet["$k|$(Txt $r.xOrd)"] = 1 }
+        $res.Hrs[$k] = (Num $res.Hrs[$k]) + (Num $r.'Actual Quantity'); $res.Tgt[$k] = (Num $res.Tgt[$k]) + (Num $r.'Target Quantity'); $res.Plan[$k] = (Num $res.Plan[$k]) + (Num $r.'Plan Quantity')
+        if ((Num $r.'Actual Quantity') -ne 0) { $ordSet["$k|$(Txt $r.Order)"] = 1 }
     }
     foreach ($k in $ordSet.Keys) { $kk = ($k -split '\|')[0..1] -join '|'; $res.Orders[$kk] = 1 + [int]$res.Orders[$kk] }
     return $res

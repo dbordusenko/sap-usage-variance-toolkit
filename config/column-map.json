@@ -1,5 +1,5 @@
 {
-  "_comment": "Manual mapping 'Excel header' -> 'Access column'. Only needed where names differ beyond spaces/underscores/case (those match automatically). The dry run of Load-POSumm.ps1 lists what is unmapped.",
+  "_comment": "Manual mapping 'Excel header' -> 'data workbook column'. Only needed where names differ beyond spaces/underscores/case (those match automatically). The dry run of Load-POSumm.ps1 lists what is unmapped.",
   "_strip_leading_zeros": {
     "POSumm_Order_Detail": ["Order"]
   },

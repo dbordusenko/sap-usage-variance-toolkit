@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Builds history\Variance History.xlsx from the Access history tables (Snapshot-History.ps1).
+  Builds history\Variance History.xlsx from the history sheets of the data workbook (Snapshot-History.ps1).
 
   Sheets
     Monthly        equipment x period (final = last snapshot of each period): Usage F/(U), Not issued, conversion variance
@@ -15,32 +15,39 @@
   Sign convention: value = Actual - Target (Plan), + = above target.
 #>
 [CmdletBinding()]
-param([string]$AccessPath, [int]$Months = 13, [int]$Periods = 3, [string]$OutFile, [datetime]$RunDate = (Get-Date).Date)
+param([string]$DataPath, [int]$Months = 13, [int]$Periods = 3, [string]$OutFile, [datetime]$RunDate = (Get-Date).Date)
 . "$PSScriptRoot\Common.ps1"
 $Cfg = Get-Settings
-$AccessPath = Resolve-DatabasePath $AccessPath
+$DataPath = Resolve-DataPath $DataPath
 if (-not $OutFile) { $OutFile = Get-RootPath $Cfg.paths.historyReport }
 $null = New-Item -ItemType Directory -Force (Split-Path $OutFile)
-$ac = Open-Access $AccessPath
-function RQ([string]$sql) { return , (Query $ac $sql) }
-function V($x) { if ($null -eq $x -or $x -is [DBNull]) { return 0.0 }; return [double]$x }
-function T($x) { if ($null -eq $x -or $x -is [DBNull]) { return '' }; return [string]$x }
+$store = Open-Store $DataPath
+function V($x) { if ($null -eq $x) { return 0.0 }; return [double]$x }
+function T($x) { if ($null -eq $x) { return '' }; return [string]$x }
 
 # Rows = equipment list (VA_Equipment.InList, in list order, always shown), then cost centers outside the list
 $eq = @{}; $listCC = @()
-foreach ($r in (RQ 'SELECT CCTR, Equipment, InList, SortOrder FROM VA_Equipment ORDER BY SortOrder, CCTR').Rows) {
-    $eq[(T $r.CCTR)] = $r; if ($r.InList -eq $true) { $listCC += (T $r.CCTR) }
-}
+foreach ($r in @($store.Tables['VA_Equipment'] | Sort-Object SortOrder, CCTR)) { $eq[(T $r.CCTR)] = $r; if ($r.InList -eq $true) { $listCC += (T $r.CCTR) } }
 function EqName($cc) { if ($eq.ContainsKey($cc)) { return (T $eq[$cc].Equipment) }; return '' }
 function EqNote($cc) { if ($listCC -contains $cc) { return '' }; return 'not in equipment list' }
 
-$uP = RQ 'SELECT YYPP, CCTR, VarianceType, UsageUSD FROM qVA_Usage_Period'
-$cP = RQ 'SELECT YYPP, CCTR, SUM(VarUSD) AS VarUSD, SUM(ActualUSD) AS ActualUSD FROM qVA_Conv_Period GROUP BY YYPP, CCTR'
-$sP = RQ 'SELECT YYPP, CCTR, Description, ActAbs, PlanAbs, FcstAbs, VsPlan, VsFcst FROM qVA_Spend_Period'
-$uW = RQ 'SELECT SnapshotDate, PeriodWeek, YYPP, CCTR, SUM(UsageUSD) AS UsageUSD FROM qVA_Usage_Week GROUP BY SnapshotDate, PeriodWeek, YYPP, CCTR'
-$mP = RQ 'SELECT YYPP, CCTR, Material, MaterialDesc, Component, ComponentDesc, VarianceType, UsageUSD FROM qVA_Material_Period'
-
-$allPer = @(@($uP.Rows | ForEach-Object { T $_.YYPP }) + @($cP.Rows | ForEach-Object { T $_.YYPP }) + @($sP.Rows | ForEach-Object { T $_.YYPP }) | Sort-Object -Unique)
+# month = last snapshot of each period (period-to-date data); week = every snapshot
+function Last-Of([string]$table) { $ls = Get-LastSnapshots $store.Tables[$table]; return @($store.Tables[$table] | Where-Object { $ls.ContainsKey($_.YYPP) -and $_.SnapshotDate -eq $ls[$_.YYPP] }) }
+function Group-Sum($rows, [string[]]$keys, [string[]]$sums) {
+    $h = [ordered]@{}
+    foreach ($r in $rows) {
+        $k = ($keys | ForEach-Object { [string]$r.$_ }) -join [char]31
+        if (-not $h.Contains($k)) { $o = [ordered]@{}; foreach ($kk in $keys) { $o[$kk] = $r.$kk }; foreach ($s in $sums) { $o[$s] = 0.0 }; $h[$k] = $o }
+        foreach ($s in $sums) { $h[$k][$s] += (V $r.$s) }
+    }
+    return @($h.Values | ForEach-Object { [pscustomobject]$_ })
+}
+$uP = Group-Sum (Last-Of 'VA_Hist_Usage') @('YYPP', 'CCTR', 'VarianceType') @('UsageUSD')
+$cP = Group-Sum (Last-Of 'VA_Hist_Conversion') @('YYPP', 'CCTR') @('VarUSD', 'ActualUSD')
+$sP = @(Last-Of 'VA_Hist_CCTR_Spend')
+$uW = Group-Sum $store.Tables['VA_Hist_Usage'] @('SnapshotDate', 'PeriodWeek', 'YYPP', 'CCTR') @('UsageUSD')
+$mP = Group-Sum (Last-Of 'VA_Hist_Usage') @('YYPP', 'CCTR', 'Material', 'MaterialDesc', 'Component', 'ComponentDesc', 'VarianceType') @('UsageUSD')
+$allPer = @(@($uP | ForEach-Object { T $_.YYPP }) + @($cP | ForEach-Object { T $_.YYPP }) + @($sP | ForEach-Object { T $_.YYPP }) | Sort-Object -Unique)
 if ($allPer.Count -eq 0) { throw 'History tables are empty - run Snapshot-History.ps1 -Apply first.' }
 $per = @($allPer | Select-Object -Last $Months)
 
@@ -50,19 +57,19 @@ function Pivot($rows, [scriptblock]$rowKey, [scriptblock]$colKey, [scriptblock]$
     foreach ($r in $rows) { if (& $filter $r) { $k = (& $rowKey $r) + '|' + (& $colKey $r); $p[$k] = (V $p[$k]) + (& $val $r) } }
     return $p
 }
-$pUsage  = Pivot $uP.Rows { T $args[0].CCTR } { T $args[0].YYPP } { V $args[0].UsageUSD }
-$pNotIss = Pivot $uP.Rows { T $args[0].CCTR } { T $args[0].YYPP } { V $args[0].UsageUSD } { (T $args[0].VarianceType) -eq 'Not issued' }
-$pConv   = Pivot $cP.Rows { T $args[0].CCTR } { T $args[0].YYPP } { V $args[0].VarUSD }
-$pSpPlan = Pivot $sP.Rows { T $args[0].CCTR } { T $args[0].YYPP } { V $args[0].VsPlan }
-$pSpFc   = Pivot $sP.Rows { T $args[0].CCTR } { T $args[0].YYPP } { V $args[0].VsFcst }
-$pSpAct  = Pivot $sP.Rows { T $args[0].CCTR } { T $args[0].YYPP } { V $args[0].ActAbs }
+$pUsage  = Pivot $uP { T $args[0].CCTR } { T $args[0].YYPP } { V $args[0].UsageUSD }
+$pNotIss = Pivot $uP { T $args[0].CCTR } { T $args[0].YYPP } { V $args[0].UsageUSD } { (T $args[0].VarianceType) -eq 'Not issued' }
+$pConv   = Pivot $cP { T $args[0].CCTR } { T $args[0].YYPP } { V $args[0].VarUSD }
+$pSpPlan = Pivot $sP { T $args[0].CCTR } { T $args[0].YYPP } { V $args[0].VsPlan }
+$pSpFc   = Pivot $sP { T $args[0].CCTR } { T $args[0].YYPP } { V $args[0].VsFcst }
+$pSpAct  = Pivot $sP { T $args[0].CCTR } { T $args[0].YYPP } { V $args[0].ActAbs }
 
-$found = @(@($uP.Rows | ForEach-Object { T $_.CCTR }) + @($cP.Rows | ForEach-Object { T $_.CCTR }) + @($sP.Rows | ForEach-Object { T $_.CCTR }) | Sort-Object -Unique)
+$found = @(@($uP | ForEach-Object { T $_.CCTR }) + @($cP | ForEach-Object { T $_.CCTR }) + @($sP | ForEach-Object { T $_.CCTR }) | Sort-Object -Unique)
 $ccs = @($listCC) + @($found | Where-Object { $listCC -notcontains $_ })
 
 # ---------- equipment load (machine hours) from POSumm_Order_Detail activity lines (rule: Common.ps1 Get-MachineHours) ----------
 # Amounts of closed periods net to ~0 after settlement in a real ERP, so USD is shown for the latest period only.
-$mhr = Get-MachineHours $ac
+$mhr = Get-MachineHours $store.Tables['POSumm_Order_Detail']
 $pHrs = $mhr.Hrs; $pTgt = $mhr.Tgt; $pPlan = $mhr.Plan; $convA = $mhr.ConvA; $convT = $mhr.ConvT; $pOrders = $mhr.Orders
 $loadPer = @($pHrs.Keys | ForEach-Object { ($_ -split '\|')[1] } | Sort-Object -Unique | Select-Object -Last $Months)
 $lastP = if ($loadPer.Count) { $loadPer[-1] } else { '' }
@@ -71,8 +78,8 @@ $daysOf = @{}
 foreach ($p in $loadPer) {
     $sapP = Get-SapFromYypp $p; $daysOf[$p] = Get-DaysInPeriod $sapP
     if ($p -eq $lastP) {
-        $ls = RQ "SELECT MAX(SnapshotDate) AS xSnap FROM VA_Hist_Usage WHERE YYPP='$p'"
-        if ($ls.Rows.Count -and -not ($ls.Rows[0].xSnap -is [DBNull])) { $daysOf[$p] = Get-DaysCovered $sapP ([datetime]$ls.Rows[0].xSnap) }
+        $ls = Get-LastSnapshots $store.Tables['VA_Hist_Usage']
+        if ($ls.ContainsKey($p)) { $daysOf[$p] = Get-DaysCovered $sapP ([datetime]$ls[$p]) }
     }
 }
 $pHrsDay = @{}; foreach ($k in $pHrs.Keys) { $p = ($k -split '\|')[1]; if ($daysOf.ContainsKey($p)) { $pHrsDay[$k] = $pHrs[$k] / $daysOf[$p] } }
@@ -82,7 +89,7 @@ foreach ($k in $pHrs.Keys) { $cc = ($k -split '\|')[0]; if ($ccs -notcontains $c
 $xl = New-Object -ComObject Excel.Application
 $xl.Visible = $false; $xl.DisplayAlerts = $false; $xl.ScreenUpdating = $false
 $wb = $null
-try {   # Excel and the Access connection are always released, also on error
+try {   # Excel is always released, also on error
 $wb = $xl.Workbooks.Add()
 $names = 'Monthly','Weekly','By Type','Top Materials','Equipment Load','Trend'
 while ($wb.Worksheets.Count -lt $names.Count) { [void]$wb.Worksheets.Add([Type]::Missing, $wb.Worksheets.Item($wb.Worksheets.Count)) }
@@ -139,7 +146,7 @@ $r = 3
 $r = Block $ws $r 'Usage F/(U), USD - material usage variance (Details logic), by equipment of the order' $pUsage $per $per
 $r = Block $ws $r 'Not issued, USD (planned component without goods issue)' $pNotIss $per $per
 $r = Block $ws $r 'Conversion variance, USD - activity actual - target (labor, overhead, utilities, depreciation)' $pConv $per $per
-if ($sP.Rows.Count -gt 0) {
+if ($sP.Count -gt 0) {
     $r = Block $ws $r 'Cost center spend - Act Abs, USD' $pSpAct $per $per
     $r = Block $ws $r 'Cost center spend - vs RF0 (Act - Plan), USD' $pSpPlan $per $per
     $r = Block $ws $r 'Cost center spend - vs Fcst (Act - Fcst), USD' $pSpFc $per $per
@@ -150,10 +157,10 @@ $ws.Range($ws.Cells.Item(1, 4), $ws.Cells.Item(1, $per.Count + 4)).EntireColumn.
 # Weekly
 $ws = $wb.Worksheets.Item('Weekly')
 $wPer = @($per | Select-Object -Last $Periods)
-$snaps = @($uW.Rows | Where-Object { $wPer -contains (T $_.YYPP) } | ForEach-Object { '{0}|{1:yyyy-MM-dd}|{2}' -f (T $_.YYPP), ([datetime]$_.SnapshotDate), (T $_.PeriodWeek) } | Sort-Object -Unique)
+$snaps = @($uW | Where-Object { $wPer -contains (T $_.YYPP) } | ForEach-Object { '{0}|{1:yyyy-MM-dd}|{2}' -f (T $_.YYPP), ([datetime]$_.SnapshotDate), (T $_.PeriodWeek) } | Sort-Object -Unique)
 $colKeys = @($snaps | ForEach-Object { ($_ -split '\|')[0] + '|' + ($_ -split '\|')[1] })
 $colLabels = @($snaps | ForEach-Object { $p = $_ -split '\|'; "$($p[0]) W$($p[2]) $($p[1].Substring(5))" })
-$pPTD = Pivot $uW.Rows { T $args[0].CCTR } { '{0}|{1:yyyy-MM-dd}' -f (T $args[0].YYPP), ([datetime]$args[0].SnapshotDate) } { V $args[0].UsageUSD }
+$pPTD = Pivot $uW { T $args[0].CCTR } { '{0}|{1:yyyy-MM-dd}' -f (T $args[0].YYPP), ([datetime]$args[0].SnapshotDate) } { V $args[0].UsageUSD }
 $pMove = @{}
 foreach ($cc in $ccs) {
     $prevPer = ''; $prev = 0.0
@@ -177,7 +184,7 @@ $ws.Cells.Item(1, 1).Value2 = 'Usage F/(U) by equipment and variance type, USD (
 $r = 3
 foreach ($t in $types) {
     $flt = [scriptblock]::Create("(T `$args[0].VarianceType) -eq '$t'")
-    $pv = Pivot $uP.Rows { T $args[0].CCTR } { T $args[0].YYPP } { V $args[0].UsageUSD } $flt
+    $pv = Pivot $uP { T $args[0].CCTR } { T $args[0].YYPP } { V $args[0].UsageUSD } $flt
     $r = Block $ws $r $t $pv $per $per
 }
 $ws.Columns.Item(2).ColumnWidth = 30
@@ -185,7 +192,7 @@ $ws.Columns.Item(2).ColumnWidth = 30
 # Top Materials
 $ws = $wb.Worksheets.Item('Top Materials')
 $agg = @{}
-foreach ($m in $mP.Rows) {
+foreach ($m in $mP) {
     if ($per -notcontains (T $m.YYPP)) { continue }
     $k = (T $m.CCTR) + '|' + (T $m.Material) + '|' + (T $m.Component)
     if (-not $agg.ContainsKey($k)) { $agg[$k] = @{ cc = (T $m.CCTR); mat = (T $m.Material); md = (T $m.MaterialDesc); comp = (T $m.Component); cd = (T $m.ComponentDesc); p = @{}; tot = 0.0 } }
@@ -271,6 +278,5 @@ try { $wb.SaveAs($OutFile, 51) } catch { $OutFile = $OutFile -replace '\.xlsx$',
 finally {
     if ($wb) { $wb.Close($false) }
     $xl.Quit(); [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($xl); [GC]::Collect()
-    $ac.Close()
 }
 Write-Host "Report: $OutFile  (periods: $($per -join ', '))" -ForegroundColor Green

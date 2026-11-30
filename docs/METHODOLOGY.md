@@ -59,7 +59,7 @@ Pivot` row r + 5.
 | Formula errors | `#VALUE!`, `#N/A`, … on Details / Report Pivot / UV Comments = 0 |
 | Tie-out | total Usage F/(U) − sum of the four types = 0 |
 | Capacity | rows in Report Pivot ≤ formula capacity of Details (`scripts\Extend-Capacity.ps1`) |
-| Access = Excel | rows and SUM(Actual Amount USD) per table, ±0.05 (load is committed only if it ties) |
+| Data workbook = export | rows and SUM(Actual Amount USD) per table, ±0.05, checked on the saved data workbook (otherwise it is restored from the backup copy) |
 
 ## 3. History, weeks and equipment
 SAP data is cumulative within a period, so every snapshot is **period-to-date**; the month = the last snapshot of the
